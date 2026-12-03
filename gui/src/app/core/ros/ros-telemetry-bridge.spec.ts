@@ -3,14 +3,44 @@ import { TestBed } from '@angular/core/testing';
 import { Ros, Topic } from 'roslib';
 
 import { ArmTelemetryService } from '../arm/telemetry/arm-telemetry.service';
+import { DriveTelemetryService } from '../drive/drive-telemetry.service';
+import { DriveViewService } from '../drive/drive-view.service';
 import { ArmOverrideCommand, ArmOverrideState } from '../control/arm/arm-override';
 import { ArmMode, DriveMode, FmaColumn, FmaStateService, LawMode } from '../fma/fma-state.service';
 import { RosConnection } from './ros-connection';
 import { RosHeartbeatMonitor } from './ros-heartbeat-monitor';
 import { RosTelemetryBridge } from './ros-telemetry-bridge';
+import { BaseStationConnection } from './base-station-connection';
 
 describe('RosTelemetryBridge', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it('receives planner telemetry over the BaseStation link without rendering failures as SD telemetry', () => {
+    const baseClient = {} as Ros;
+    const baseClientState = signal<Ros | null>(baseClient);
+    const baseAvailable = signal(true);
+    let callback: ((message: unknown) => void) | undefined;
+    vi.spyOn(Topic.prototype, 'subscribe').mockImplementation(function (this: Topic, handler) {
+      if (this.name === '/arm/moveit/status') callback = handler as (message: unknown) => void;
+    });
+    vi.spyOn(Topic.prototype, 'unsubscribe').mockImplementation(() => {});
+    TestBed.configureTestingModule({ providers: [
+      { provide: RosConnection, useValue: { client: signal(null).asReadonly() } },
+      { provide: BaseStationConnection, useValue: { client: baseClientState.asReadonly() } },
+      { provide: RosHeartbeatMonitor, useValue: { roverAvailable: signal(false).asReadonly(), baseStationAvailable: baseAvailable.asReadonly() } },
+    ] });
+    TestBed.inject(RosTelemetryBridge);
+    TestBed.flushEffects();
+    const arm = TestBed.inject(ArmTelemetryService);
+    expect(callback).toBeDefined();
+    callback!({ state: 'PLANNING' });
+    expect(arm.planner()).toBe('PLANNING');
+    callback!({ state: 'FAILED' });
+    expect(arm.planner()).toBeNull();
+    baseAvailable.set(false);
+    TestBed.flushEffects();
+    expect(arm.planner()).toBeNull();
+  });
 
   it('keeps LAW and Arm Override telemetry independent', () => {
     const connected = signal(false);
@@ -115,6 +145,7 @@ describe('RosTelemetryBridge', () => {
     TestBed.inject(RosTelemetryBridge);
     const fmaState = TestBed.inject(FmaStateService);
     const armTelemetry = TestBed.inject(ArmTelemetryService);
+    const driveTelemetry = TestBed.inject(DriveTelemetryService);
 
     roverClientState.set(roverClient);
     roverAvailable.set(true);
@@ -124,14 +155,49 @@ describe('RosTelemetryBridge', () => {
       ({ topic }) => topic.ros === roverClient && topic.name === '/fma/state',
     )!;
     const roverJointStates = subscriptions.find(
-      ({ topic }) => topic.ros === roverClient && topic.name === '/arm/joint_states',
+      ({ topic }) => topic.ros === roverClient && topic.name === '/telemetry/arm/joint_states',
     )!;
 
     roverFma.callback(fmaMessage(DriveMode.Velocity));
     expect(getDriveMode(fmaState)).toBe(DriveMode.Velocity);
     expect(fmaState.hasFmaTelemetry()).toBe(true);
-    expect(subscriptions).toHaveLength(2);
+    expect(subscriptions).toHaveLength(14);
     expect(subscriptions.every(({ topic }) => topic.ros === roverClient)).toBe(true);
+
+    const recovery = subscriptions.find(({ topic }) => topic.name === '/telemetry/recovery_snapshot')!;
+    recovery.callback({
+      fma_valid: true, fma: fmaMessage(DriveMode.Manual),
+      arm_joint_valid: true, arm_joints: { name: ['base_joint'], position: [0.1] },
+      arm_status_valid: true, arm_status: { hardware_active: true, feedback_fresh: true, joint_names: ['base_joint'], joint_can_ids: [1] },
+      arm_motors: [{ id: 1, temperature: 35, current: 1, speed: 2, angle: 30 }],
+      arm_motor_details: [{ id: 1, bus_voltage: 24, bus_current: 2, mode: 'Speed Control' }],
+      arm_trajectory_valid: true, arm_trajectory: { name: ['base_joint'], position: [0.4] },
+      drive_joint_valid: true, drive_joints: { name: ['front_left_wheel_joint'], velocity: [1.5] },
+      drive_temperature_valid: [true, false, false, false], drive_temperature_raw: [32, 0, 0, 0],
+      drive_current_valid: [true, false, false, false], drive_current_raw: [12, 0, 0, 0],
+      drive_odometry_valid: true, drive_odometry: { pose: { pose: { position: { x: 2 } } }, twist: { twist: { linear: { x: 0.5 } } } },
+    });
+    expect(getDriveMode(fmaState)).toBe(DriveMode.Velocity);
+    expect(armTelemetry.actualJointAngles()).toEqual({ base_joint: 0.1 });
+    expect(armTelemetry.motors()[1].angle).toBe(30);
+    expect(armTelemetry.motorDetails()[1].busVoltage).toBe(24);
+    expect(armTelemetry.commandFor('base_joint')?.value).toBeCloseTo(0.4 * 180 / Math.PI);
+    expect(driveTelemetry.wheelVelocities()?.['front_left_wheel_joint']).toBe(1.5);
+    expect(driveTelemetry.rawTemperatures()[0]).toBe(32);
+    expect(driveTelemetry.rawCurrents()[0]).toBe(12);
+    expect(driveTelemetry.odometry()).toEqual({ x: 2, speed: 0.5 });
+    recovery.callback({ drive_joint_valid: true, drive_joints: { name: ['front_left_wheel_joint'], velocity: [2.5] } });
+    expect(driveTelemetry.wheelVelocities()?.['front_left_wheel_joint']).toBe(2.5);
+    TestBed.inject(DriveViewService).active.set(true);
+    const liveDrive = subscriptions.find(({ topic }) => topic.name === '/telemetry/drive/live/joint_states')!;
+    liveDrive.callback({ name: ['front_left_wheel_joint'], velocity: [5] });
+    recovery.callback({ drive_joint_valid: true, drive_joints: { name: ['front_left_wheel_joint'], velocity: [3] } });
+    expect(driveTelemetry.wheelVelocities()?.['front_left_wheel_joint']).toBe(5);
+    recovery.callback({ drive_joint_valid: true, drive_joint_age_ms: 1000, drive_joints: { name: ['front_left_wheel_joint'], velocity: [1] } });
+    expect(driveTelemetry.wheelVelocities()?.['front_left_wheel_joint']).toBe(5);
+    TestBed.inject(DriveViewService).active.set(false);
+    recovery.callback({ drive_joint_valid: true, drive_joints: { name: ['front_left_wheel_joint'], velocity: [4] } });
+    expect(driveTelemetry.wheelVelocities()?.['front_left_wheel_joint']).toBe(4);
 
     roverJointStates.callback({
       name: ['base_joint'],
