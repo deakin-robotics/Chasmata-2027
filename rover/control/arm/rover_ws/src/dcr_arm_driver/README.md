@@ -8,7 +8,7 @@ ROS 2 Jazzy arm hardware plugin for six joints via `/socketcan_bridge/tx` and `/
 
 The legacy rover controller addresses joints in this order, which matches the current URDF: base `0x01`, shoulder `0x02`, elbow `0x03`, yaw `0x04`, pitch `0x05`, roll `0x06`. Its end-effector commands use `0x07`. These are historical software assignments, not a measurement of the devices currently connected. The legacy launch selected `can1`, and its startup script set that interface to 1 Mbit/s. The current URDF names `can0`; verify the actual adapter name and bitrate before connecting to the physical bus. The arm plugin's `can_interface` parameter does not configure the SocketCAN bridge.
 
-The operator confirmed **1:1 mechanical motor-to-joint conversion with no gearbox**: each motor directly drives its joint. The existing degrees/RPM conversion therefore requires no gearbox multiplier. Encoder zero, direction and controller firmware still need verification.
+The shipped URDF uses the historical 1:1 conversion. To discover addresses, review gear ratios, and map the assembled folded arm into ROS coordinates, run `ros2 run dcr_arm_driver configure_arm_motors ~/arm-setup --interface can0` after building and sourcing the package. [Motor setup and folded calibration](../../../docs/hardware-commissioning.md#configure-the-six-arm-motors)
 
 The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + GDZ34, and GIM4305-10 + GDZ34. **Physical motion testing remains on hold** until the per-joint model and CAN ID assignment, firmware and command units, encoder direction and folded readings, motor-side communication watchdog, brake or mechanical support, current limits, and independent stop are confirmed. The legacy code does not establish those facts. Record the measurements in a reviewed bench profile and follow the [commissioning procedure](../../../docs/hardware-commissioning.md) before enabling motion.
 
@@ -21,7 +21,7 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 - Direct position and speed commands require refresh within 250 ms. Stream at least 10 Hz. Silence stops and latches the arm. Rover Control also refreshes a tokened ownership lease; losing it for 500 ms inhibits and latches the arm, including during locked trajectories.
 - Rover Control requests a measured-position ownership handoff for normal mode changes. In unlocked Position, direct wrist commands may run alongside proximal trajectories; locked Position reserves all joints for trajectories. Fault recovery remains explicit.
 - Missing encoder or motor status, reported motor faults, invalid feedback and measured overspeed inhibit all joints. After encoder loss, previous turn references are discarded because the arm could have moved while disconnected.
-- `/arm/confirm_folded_pose` resolves ambiguous encoder turns only after physical confirmation at a calibrated, supported folded pose with E-stop asserted. Configure per-joint references as described in the commissioning guide.
+- With a generated setup profile, `/arm/confirm_folded_pose` captures measured multi-turn counts for all joints at the supported folded pose with E-stop asserted. With a legacy profile it resolves ambiguous wrapped encoder turns.
 - `/arm/set_home` is removed. It previously reset local state without verifying a motor acknowledgement. Folded confirmation does not redefine the encoder origin.
 - Position setpoints are slew-limited by the URDF velocity. This is not a replacement for hardware speed/current limits or collision avoidance.
 
@@ -74,6 +74,65 @@ source install/setup.bash
 
 In every additional container terminal, return to the repository root and source both `/opt/ros/jazzy/setup.bash` and `install/setup.bash`. All participating processes need the same `ROS_DOMAIN_ID`; use a dedicated domain for bench tests to avoid unrelated publishers. Verify it is unused before choosing a value.
 
+## Direct single-motor bench (host interlocks bypassed)
+
+For the standalone motor at **CAN address `0x05`**, use this launch instead of
+`arm_control.launch.py`. It starts a dedicated bridge on `can0` and accepts
+motor angle goals in **degrees**, with no URDF or controller manager needed.
+Build and source the workspace as above, then run:
+
+```bash
+ros2 launch dcr_arm_driver single_motor_bench.launch.py interface:=can0 motor_id:=5
+```
+
+From another sourced terminal in the same ROS domain, send an angle:
+
+```bash
+ros2 topic pub --once /arm/bench/angle_deg std_msgs/msg/Float64 '{data: 90.0}'
+```
+
+By default, each goal reads the motor's multi-turn position (`0xA3`) and sends
+one `0xC2` target at the nearest equivalent angle. For example, a motor at 1170°
+(three turns plus 90°) commanded to 60° moves back 30° to 1140°, rather than
+unwinding three turns. Goals are orientations modulo 360°, not relative moves.
+An unanswered position request expires after one second; resend the goal after
+restoring communication. The stop service also cancels any pending goal.
+
+For explicit multi-turn absolute targets, launch with `shortest_path:=false`.
+That mode sends the raw target without waiting for feedback. Both modes reject
+nonfinite or unrepresentable values. No angle is sent at startup.
+
+Position is polled at 5 Hz and published as multi-turn degrees:
+
+```bash
+ros2 topic echo /arm/bench/position_deg
+```
+
+Units follow the manufacturer's CAN protocol: 16,384 counts per motor revolution.
+No gearbox conversion is applied. Confirm encoder placement and output-shaft
+scaling before interpreting these as joint degrees. The connected device at
+`0x05` reported a ratio of 36 via `0xB0`, while the operator identified a
+GIM4305-10-D; that hardware-configuration discrepancy has not been resolved.
+
+**This mode ignores `/estop` and bypasses host motion-enable, rearm, feedback/fault
+checks, joint limits, rate limits and motion-command expiry.** Nearest-angle
+selection requires a position reply to calculate its target, not a safety rearm.
+The motor's own firmware
+protections still apply. Use only a standalone secured motor and stop other
+controllers/bridges using the same physical bus. Bench traffic uses
+`/arm/bench/tx` and `/arm/bench/rx`. The normal arm driver retains its interlocks.
+The older single-joint URDF procedure below remains available for testing those
+interlocks.
+
+To send a zero-speed request:
+
+```bash
+ros2 service call /arm/bench/stop std_srvs/srv/Trigger '{}'
+```
+
+This is a CAN request, not a verified physical stop or torque disable. Exiting
+the bench node does not cancel a motor goal; use the stop service before exit.
+
 ## Prepare the single-joint bench
 
 The supplied [bench URDF](urdf/single_joint_bench.urdf) and [bench controller configuration](config/single_joint_bench_controllers.yaml) configure only `base_joint`, CAN ID `0x01`. They install with the package. Motion defaults to disabled. The example position window is ±0.10 rad (±5.73 degrees) and velocity limit is 0.05 rad/s (0.477 RPM). These are provisional bench settings, not measured mechanical limits. The URDF effort value does not program the motor's current limit.
@@ -98,13 +157,13 @@ Keep `motion_enabled` false during initial inspection. It suppresses movement co
 
 ### Full six-joint configuration
 
-After single-motor commissioning, the default launch selects `urdf/robot_arm.urdf` and `config/arm_controllers.yaml`, with motion disabled:
+After motor identification, launch with the generated profile and the shipped six-joint controller configuration:
 
 ```bash
-ros2 launch dcr_arm_driver arm_control.launch.py
+ros2 launch dcr_arm_driver arm_control.launch.py urdf:="$HOME/arm-setup/arm.urdf"
 ```
 
-For supported full-arm motion tests, copy those two files into a persistent commissioning directory, calibrate each joint and supply their absolute paths through `urdf:=... controllers:=...`, as in the bench launch below. All six configured joints must provide healthy feedback. The driver does not plan a collision-free unfolding path; review the physical path and provide new bounded trajectories from the measured folded pose. The supplied model has no validated collision geometry.
+Physically fold and support the arm, assert E-stop, then call `/arm/confirm_folded_pose`. All six joints must provide healthy feedback. The profile starts with motion disabled. For later motion tests, review the physical path and supply bounded trajectories from the measured pose. [Commissioning procedure](../../../docs/hardware-commissioning.md#configure-the-six-arm-motors)
 
 ## Start one transport
 
@@ -251,7 +310,7 @@ Arm requests use each motor's CAN ID (`0x01`–`0x06`) and status request bytes 
 
 ### Encoder startup ambiguity
 
-The `A4` feedback reports a wrapped encoder angle. The driver converts each sample into a joint position within the configured URDF limits. If more than one revolution value fits those limits, a wrapped angle alone cannot identify the physical turn. Startup remains inhibited when the sample is ambiguous; it does not automatically home the motor or assume the folded pose is zero. The driver can establish an initial turn reference when the configured range and sample identify one unique position.
+Generated profiles use `A3` multi-turn counts for joint position and `A4` for speed. The following wrapped-angle procedure applies to legacy profiles. Their `A4` feedback reports a wrapped encoder angle. If more than one revolution value fits the limits, a wrapped angle alone cannot identify the physical turn. The legacy driver path can establish an initial turn reference when the configured range and sample identify one unique position.
 
 If feedback is lost for more than 250 ms, the driver latches inhibition and discards the previous turn reference because the arm may have moved while disconnected. Restored CAN feedback alone cannot resolve that ambiguity. After physically supporting and confirming the arm at its calibrated folded pose, configure that joint's measured `<joint_name>_folded_reference_rad` in the URDF and follow the `/arm/confirm_folded_pose` procedure above. That service requires asserted E-stop, fresh stationary feedback, no active trajectory, and agreement with the configured reference; it resolves the encoder turn only and never commands a motor home operation.
 
