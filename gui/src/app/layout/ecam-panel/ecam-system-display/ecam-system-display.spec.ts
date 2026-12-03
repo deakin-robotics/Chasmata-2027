@@ -20,7 +20,10 @@ describe('EcamSystemDisplay', () => {
 
   it('renders the DRIVE schematic by default', () => {
     expect(component.selectedPage()).toBe('DRIVE');
-    expect(fixture.nativeElement.textContent).toContain('FL -- rad/s');
+    const wheelValues = fixture.nativeElement.querySelectorAll('svg text.value') as NodeListOf<SVGTextElement>;
+    expect(Array.from(wheelValues).slice(0, 4).map((value) => value.textContent?.trim()))
+      .toEqual(['--', '--', '--', '--']);
+    expect(fixture.nativeElement.querySelectorAll('svg text.label').length).toBe(4);
   });
 
   it('switches to the selected symbolic system page', () => {
@@ -39,11 +42,15 @@ describe('EcamSystemDisplay', () => {
   it('renders drive measurements and arm planner state from telemetry', () => {
     const drive = TestBed.inject(DriveTelemetryService);
     drive.setCurrent([0, 52]);
+    drive.setTemperature([0, 35]);
+    drive.setJointState(['front_left_wheel_joint'], [1.25]);
+    drive.setCommands(['front_left_wheel_joint'], [1.5]);
     drive.setOdometry({ pose: { pose: { position: { x: 2.5 } } }, twist: { twist: { linear: { x: 0.3 } } } });
-    drive.setLinearCommand({ twist: { linear: { x: 0.4 } } });
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('I 52 RAW');
-    expect(fixture.nativeElement.textContent).toContain('0.40 m/s');
+    expect(fixture.nativeElement.textContent).toContain('35°C');
+    expect(fixture.nativeElement.textContent).toContain('52 A');
+    expect(fixture.nativeElement.textContent).toContain('1.25');
+    expect(fixture.nativeElement.textContent).toContain('CMD 1.50 rad/s');
     expect(fixture.nativeElement.textContent).toContain('2.50 m');
     const arm = TestBed.inject(ArmTelemetryService);
     arm.setPlanner('PLANNING');
