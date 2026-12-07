@@ -1,6 +1,6 @@
 ﻿# Rover drivetrain control
 
-ROS 2 Jazzy development package for four BLD-305S wheel drives. All drives share one USB-to-RS485 adapter and Modbus RTU connection; slave IDs 1–4 must be unique. This package is **not validated for motion**: the hardware lifecycle gate remains closed until controller initialization, feedback, stop behavior, and timing are verified.
+ROS 2 Jazzy development package for four BLD-305S wheel drives. All drives share one USB-to-RS485 adapter and Modbus RTU connection; slave IDs 1–4 must be unique. Normal operation is supervised only, with someone at the power cutoff, until stop timings at 38400 baud are measured and a watchdog is available. The current normal example is refused by the timing checks described below.
 
 ## How it works
 

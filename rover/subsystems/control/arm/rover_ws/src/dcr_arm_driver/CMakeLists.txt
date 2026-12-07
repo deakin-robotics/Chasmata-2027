@@ -13,6 +13,7 @@ find_package(rclcpp_lifecycle REQUIRED)
 find_package(hardware_interface REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(can_msgs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 find_package(arm_interfaces REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
@@ -40,6 +41,7 @@ ament_target_dependencies(
   dcr_arm_driver_lib
   rclcpp
   can_msgs
+  diagnostic_msgs
   arm_interfaces
   std_msgs
 )
@@ -111,6 +113,7 @@ ament_export_dependencies(
   rclcpp
   rclcpp_lifecycle
   can_msgs
+  diagnostic_msgs
   arm_interfaces
   std_msgs
   std_srvs

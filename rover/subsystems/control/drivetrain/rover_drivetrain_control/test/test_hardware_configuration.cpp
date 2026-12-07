@@ -58,6 +58,12 @@ int main(int argc, char ** argv)
   }
   {
     auto params = singleBusConfiguration();
+    std::swap(params.hardware_info.joints[0], params.hardware_info.joints[1]);
+    Hardware hardware;
+    CHECK(hardware.on_init(params) == CallbackReturn::ERROR);
+  }
+  {
+    auto params = singleBusConfiguration();
     params.hardware_info.joints[3].parameters["slave_id"] = "1";
     Hardware hardware;
     CHECK(hardware.on_init(params) == CallbackReturn::ERROR);

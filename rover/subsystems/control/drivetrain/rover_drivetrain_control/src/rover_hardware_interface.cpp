@@ -362,6 +362,18 @@ bool RoverHardwareInterface::parseConfiguration()
     return false;
   }
 
+  // Fault and raw telemetry indices use this same fixed wheel order.
+  constexpr std::array<const char *, WHEEL_COUNT> expected_joints{
+    "front_left_wheel_joint", "rear_left_wheel_joint",
+    "front_right_wheel_joint", "rear_right_wheel_joint"};
+  for (std::size_t i = 0; i < WHEEL_COUNT; ++i) {
+    if (hardware_info_.joints[i].name != expected_joints[i]) {
+      RCLCPP_ERROR(logger(), "Drivetrain joint %zu must be '%s', got '%s'.",
+        i, expected_joints[i], hardware_info_.joints[i].name.c_str());
+      return false;
+    }
+  }
+
   const auto & parameters =
     hardware_info_.hardware_parameters;
 

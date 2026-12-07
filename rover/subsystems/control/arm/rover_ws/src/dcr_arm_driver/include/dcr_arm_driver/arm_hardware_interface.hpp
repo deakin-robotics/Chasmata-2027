@@ -129,6 +129,9 @@ private:
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr folded_service_;
   void send_frame(can_msgs::msg::Frame frame);
   bool fault_latched_{true};
+  bool control_fault_latched_{false};
+  bool can_fault_latched_{false};
+  bool encoder_fault_latched_{false};
   bool ever_ready_{false};
   std::string fault_reason_{"startup: explicit rearm required"};
   std::chrono::steady_clock::time_point healthy_since_{};
@@ -144,7 +147,9 @@ private:
   std::array<uint8_t, 16> approved_trajectory_id_{};
   bool trajectory_approved_{false};
   bool trajectory_canceling_{false};
-  void latch_fault(const std::string &reason, bool lost_reference = false);
+  enum class FaultCategory { Control, Can, Encoder };
+  void latch_fault(const std::string &reason, bool lost_reference = false,
+                   FaultCategory category = FaultCategory::Control);
   bool estop_clear(std::chrono::steady_clock::time_point now) const;
 
   // CAN bridge topics: publish outgoing frames on .../tx, receive on .../rx

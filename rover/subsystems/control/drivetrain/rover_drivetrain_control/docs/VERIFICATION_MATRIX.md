@@ -9,7 +9,7 @@ This is a tracked artifact, **not** an acceptance certificate.
 | Forrest: README | `README.md` covers build, launch and limits | Delivered |
 | Forrest: GUI message (address, speed, direction, result) | Read-only `WheelTelemetry` / `DrivetrainTelemetry`, separating commanded, measured and communication result; no motor-command interface | Logging-only intent confirmed by Forrest; topic name, rate and publisher **not signed off** by operator interface team |
 | Wheel speed translated to motor speed and direction | `core::translateWheelSpeed` handles wheel rad/s, 50:1 configurable ratio, mirror direction | Unit tested; raw Modbus speed scaling/control words **UNVERIFIED** |
-| 15 Hz drivetrain rate at 38,400 baud | Normal profile configures the asynchronous worker at 15 Hz | Configured budgets pass arithmetic checks; actual bus timing remains to be measured |
+| 15 Hz drivetrain rate at 38,400 baud | Normal profile uses the asynchronous worker | Current normal configuration is refused: the wire-time floor exceeds the 50% limit at 15 Hz |
 | Per-wheel telemetry (speed, faults) | Worker publishes validated wheel speeds and fault codes for Rover telemetry and ECAM | Mock-tested |
 | Stop deadline | Both profiles broadcast stop and check each drive reports status 0; each profile uses its configured deadline | Mock-tested; status 0 indicates stop accepted |
 | No automatic re-arming after a fault | Fault, lost feedback and failed-command stops latch until successful reactivation | Mock-tested |
@@ -24,7 +24,7 @@ This is a tracked artifact, **not** an acceptance certificate.
 | Stop requests | The worker broadcasts stop and confirms each drive reports status 0; a failed or skipped stop is escalated to all wheels | Mock-tested |
 | One owner per serial bus | Standalone diagnostic node owns serial port only when explicitly enabled; no mode arbitration | Must not run alongside production hardware instance |
 | Testable without the rover | Provides hardware plugin shape and xacro template | Simulation stand-in not created; same controller config demonstration missing |
-| Bench motion mode (opt-in, `bench_motion_enabled`) | Off by default. Configure checks IDs and faults; activate sets internal mode and pole pairs (not saved) with read-back; 2 Hz at 9600 baud with alternating reads; stops on fault, loss, a failed direction write, late trigger, deactivate, error and shutdown. `test_bench_motion` runs the real plugin against four mocked drives | **Mock only, never run on hardware.** Needs Forrest's approval and a held power cutoff before use; bus timing, drive turnaround and stop behaviour to be measured on the bench |
+| Bench motion mode (opt-in, `bench_motion_enabled`) | Configure checks IDs and faults; activate sets internal mode and pole pairs (not saved) with read-back; the worker stops on faults and loss | Mock tests cover the current worker; earlier driver bench observations are recorded below |
 | Core logic independent of ROS and hardware | Pure core C++17 tests without ROS/hardware | Tested with g++ here |
 | Actual speed read from a measurement register, never the setpoint | The worker reads actual-speed register 0x005F and converts the reported speed to wheel velocity | Mock-tested |
 | One USB-to-RS485 adapter for all four drives | One driver/context in hardware and diagnostics; YAML/xacro use one serial device and baud rate; unique IDs 1–4 | Mock verifies four-address traffic through one context; physical adapter test pending |
@@ -38,6 +38,12 @@ This is a tracked artifact, **not** an acceptance certificate.
 - Xacro expansion from the example YAML produced one serial configuration and four unique slave IDs, with right-side mirroring preserved.
 - A local integration check launched diagnostics with probing disabled, then enabled probing against one pseudo terminal emulating IDs 1–4. All four reads and their telemetry passed; invalid bus names, addresses and selectors produced no wire exchange. Only simulated hardware was used.
 - Real shared-bus cycle time, all-four stop ACK time and motion readiness remain unverified. The existing lifecycle refusal remains in place.
+
+## Bench observations (12 November 2026)
+
+- Configure, activation, per-wheel drive, `diff_drive_controller` and GUI driving were exercised on four controllers at 9600 baud.
+- Actual speed feedback was checked; holding a wheel produced stall fault 8 and stopped all four drives. Status 0 indicated stop acceptance while a motor was still turning, and faults remained latched until power cycling.
+- The baud-code readback was checked. These observations do not establish timing for the current asynchronous worker at 38400 baud.
 
 ## Runtime verification list (do not assume)
 

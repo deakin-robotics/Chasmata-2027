@@ -17,6 +17,8 @@ namespace ecam_alerts
 // Each reporter publishes its own set to its local alert owner.
 inline constexpr char kReporterTopic[] = "/ecam/rover/reporters";
 inline constexpr char kBaseStationReporterTopic[] = "/ecam/basestation/reporters";
+inline constexpr char kRoverReporterStale[] = "ROVER_ECAM_REPORTER_STALE";
+inline constexpr char kBaseStationReporterStale[] = "BASE_STATION_ECAM_REPORTER_STALE";
 
 inline const char * reporter_topic(const std::string & role)
 {
@@ -81,29 +83,60 @@ public:
   using UpdateCallback = std::function<void(const telemetry_interfaces::msg::EcamAlertSourceSnapshot &)>;
 
   AlertOwner(rclcpp::Node & node, const std::string & role, UpdateCallback on_update = {})
-  : source_(node, role), on_update_(std::move(on_update))
+  : source_(node, role), stale_code_(role == "rover" ? kRoverReporterStale : kBaseStationReporterStale),
+    on_update_(std::move(on_update))
   {
     subscription_ = node.create_subscription<telemetry_interfaces::msg::EcamAlertSourceSnapshot>(
       reporter_topic(role), rclcpp::QoS(100).reliable().transient_local(),
       [this](const telemetry_interfaces::msg::EcamAlertSourceSnapshot & message) {
         if (message.source.empty()) return;
-        reporters_[message.source] = std::set<std::string>(message.active_codes.begin(), message.active_codes.end());
-        std::set<std::string> combined;
-        for (const auto & reporter : reporters_) {
-          combined.insert(reporter.second.begin(), reporter.second.end());
-        }
-        source_.set_active_codes({combined.begin(), combined.end()});
+        auto & reporter = reporters_[message.source];
+        reporter.codes = std::set<std::string>(message.active_codes.begin(), message.active_codes.end());
+        reporter.last_seen = Clock::now();
+        update_source();
         if (on_update_) on_update_(message);
       });
+    timer_ = node.create_wall_timer(std::chrono::milliseconds(500), [this] {
+      const auto previous = source_.active_codes();
+      update_source();
+      if (on_update_ && previous != source_.active_codes()) {
+        on_update_(telemetry_interfaces::msg::EcamAlertSourceSnapshot{});
+      }
+    });
   }
 
   const EcamAlertSource & source() const { return source_; }
+  // Register expected reporters so a process that never starts is also detected.
+  void expect_reporter(const std::string & name)
+  {
+    if (name.empty()) throw std::invalid_argument("ECAM reporter must have a name");
+    reporters_.try_emplace(name);
+  }
 
 private:
+  using Clock = std::chrono::steady_clock;
+  struct ReporterState {
+    std::set<std::string> codes;
+    Clock::time_point last_seen{Clock::now()};
+  };
+  void update_source()
+  {
+    std::set<std::string> combined;
+    const auto now = Clock::now();
+    bool stale = false;
+    for (const auto & entry : reporters_) {
+      combined.insert(entry.second.codes.begin(), entry.second.codes.end());
+      if (now - entry.second.last_seen > std::chrono::seconds(3)) stale = true;
+    }
+    if (stale) combined.insert(stale_code_);
+    source_.set_active_codes({combined.begin(), combined.end()});
+  }
   EcamAlertSource source_;
+  std::string stale_code_;
   UpdateCallback on_update_;
-  std::map<std::string, std::set<std::string>> reporters_;
+  std::map<std::string, ReporterState> reporters_;
   rclcpp::Subscription<telemetry_interfaces::msg::EcamAlertSourceSnapshot>::SharedPtr subscription_;
+  rclcpp::TimerBase::SharedPtr timer_;
 };
 
 class RoverAlertOwner : public AlertOwner

@@ -30,6 +30,9 @@ public:
     bool require_estop = false, bool arm_is_real = false, bool drive_is_real = false)
   : owner_(node), alerts_(node, "rover-health"), arm_fault_monitor_(node, arm_enabled, arm_is_real), drive_fault_monitor_(node, drive_enabled, drive_is_real), arm_enabled_(arm_enabled), drive_enabled_(drive_enabled), require_estop_(require_estop), started_(Clock::now())
   {
+    owner_.expect_reporter("rover-health");
+    owner_.expect_reporter("arm-faults");
+    owner_.expect_reporter("drive-faults");
     subscriptions_.push_back(node.create_subscription<telemetry_interfaces::msg::ArmControlStatus>("/telemetry/arm/status", 10,
       [this](const telemetry_interfaces::msg::ArmControlStatus & status) {
         if (!arm_enabled_) return;

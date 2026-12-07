@@ -23,6 +23,7 @@ TEST(FaultMonitor, PublishesAndClearsOnlyTheAffectedFaults)
   auto arm_status = node->create_publisher<telemetry_interfaces::msg::ArmControlStatus>("/telemetry/arm/status", 10);
   auto arm_joints = node->create_publisher<sensor_msgs::msg::JointState>("/telemetry/arm/joint_states", 10);
   auto can = node->create_publisher<can_msgs::msg::Frame>("/socketcan_bridge/rx", 100);
+  auto diagnostics = node->create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", 10);
   telemetry_interfaces::msg::EcamAlertSourceSnapshot snapshot;
   auto alerts = node->create_subscription<telemetry_interfaces::msg::EcamAlertSourceSnapshot>(
     "/ecam/alerts/source", ecam_alerts::snapshot_qos(),
@@ -68,9 +69,21 @@ TEST(FaultMonitor, PublishesAndClearsOnlyTheAffectedFaults)
   ASSERT_TRUE(wait([&] { estop->publish(flag); }, [&] { return !has("SYSTEM_ESTOP_ACTIVE"); }));
   telemetry_interfaces::msg::ArmControlStatus status;
   status.reason = "latched: CAN error frame"; status.motion_inhibited = true;
+  status.hardware_active = true; status.control_fault_latched = true; status.can_fault_latched = true;
   ASSERT_TRUE(wait([&] { arm_status->publish(status); }, [&] { return has("ARM_CAN_FAULT") && has("ARM_CONTROL_FAULT"); }));
+  status.encoder_fault_latched = true;
+  ASSERT_TRUE(wait([&] { arm_status->publish(status); }, [&] { return has("ARM_POSITION_SENSOR_INVALID"); }));
+  status.control_fault_latched = false; status.can_fault_latched = false; status.encoder_fault_latched = false;
   status.reason = "ready"; status.hardware_active = true; status.feedback_fresh = true; status.motion_inhibited = false;
-  ASSERT_TRUE(wait([&] { arm_status->publish(status); }, [&] { return !has("ARM_CAN_FAULT") && !has("ARM_CONTROL_FAULT"); }));
+  ASSERT_TRUE(wait([&] { arm_status->publish(status); }, [&] { return !has("ARM_CAN_FAULT") && !has("ARM_CONTROL_FAULT") && !has("ARM_POSITION_SENSOR_INVALID"); }));
+  diagnostic_msgs::msg::DiagnosticArray diagnostic;
+  diagnostic_msgs::msg::DiagnosticStatus bridge;
+  bridge.name = "socketcan_bridge: SocketCan"; bridge.hardware_id = "SocketCan";
+  bridge.level = diagnostic_msgs::msg::DiagnosticStatus::ERROR;
+  diagnostic.status.push_back(bridge);
+  ASSERT_TRUE(wait([&] { diagnostics->publish(diagnostic); }, [&] { return has("ARM_CAN_FAULT"); }));
+  diagnostic.status[0].level = diagnostic_msgs::msg::DiagnosticStatus::OK;
+  ASSERT_TRUE(wait([&] { diagnostics->publish(diagnostic); }, [&] { return !has("ARM_CAN_FAULT"); }));
   can_msgs::msg::Frame can_error; can_error.is_error = true;
   ASSERT_TRUE(wait([&] { can->publish(can_error); }, [&] { return has("ARM_CAN_FAULT"); }));
   status.motion_inhibited = true;

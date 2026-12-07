@@ -29,7 +29,10 @@ reporter periodically republishes its active codes so its owner can recover
 them after a restart. Rover and BaseStation use separate reporter topics. Clearing a
 code in one reporter does not clear it while another reporter still has it
 active. Reporter names must be unique among running reporters on the same side.
-The owner keeps the last state of a stopped reporter; a restarted reporter begins with an empty set.
+The owner keeps the last state of a stopped reporter and raises a stale reporter
+alert after three seconds without updates. It clears the stale alert on recovery.
+Owners can call `expect_reporter(name)` for reporters that must be detected even
+if they never start. A restarted reporter begins with an empty set.
 Add new codes to the ECAM catalogue so the GUI can display them.
 
 ```bash

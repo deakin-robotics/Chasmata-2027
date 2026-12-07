@@ -533,6 +533,21 @@ TEST_F(DirectDriveTest, CanErrorLatches) {
   run(40ms);
   stopped();
 }
+TEST_F(DirectDriveTest, IndependentFaultCategoriesSurviveFirstLatchedReason) {
+  ASSERT_TRUE(call(rearm));
+  can_msgs::msg::Frame frame;
+  frame.is_error = true;
+  feedback->publish(frame);
+  run(40ms);
+  ASSERT_TRUE(status.can_fault_latched);
+  ASSERT_TRUE(status.control_fault_latched);
+  EXPECT_FALSE(status.encoder_fault_latched);
+  angle = 20000;
+  run(40ms);
+  EXPECT_TRUE(status.encoder_fault_latched);
+  EXPECT_TRUE(status.can_fault_latched);
+  EXPECT_NE(status.reason.find("CAN error frame"), std::string::npos);
+}
 TEST_F(DirectDriveTest, InvalidCommandsDoNotReplaceValidCommand) {
   ASSERT_TRUE(call(rearm));
   command(DirectDrive::SPEED, 5);

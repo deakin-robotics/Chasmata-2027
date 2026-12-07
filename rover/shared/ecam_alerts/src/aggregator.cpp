@@ -61,6 +61,7 @@ EcamAlertAggregator::EcamAlertAggregator(const std::string & role_override,
   if (role_ == "basestation") {
     base_station_owner_ = std::make_unique<AlertOwner>(*this, "basestation",
       [this](const auto & message) { on_base_station_reporter(message); });
+    base_station_owner_->expect_reporter("heartbeat");
     base_station_alerts_ = std::make_unique<Reporter>(*this, "heartbeat", "basestation");
     heartbeat_subscription_ = create_subscription<std_msgs::msg::Empty>(
       kRoverHeartbeatTopic, rclcpp::QoS(rclcpp::KeepLast(1)).reliable(),

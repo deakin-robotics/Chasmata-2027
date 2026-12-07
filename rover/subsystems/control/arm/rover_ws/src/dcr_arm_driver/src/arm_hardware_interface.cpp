@@ -326,6 +326,9 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
   }
   motion_inhibited_ = true;
   fault_latched_ = true;
+  control_fault_latched_ = false;
+  can_fault_latched_ = false;
+  encoder_fault_latched_ = false;
   fault_reason_ = "startup: explicit rearm required";
   ever_ready_ = false;
   healthy_since_ = {};
@@ -375,6 +378,9 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
                               "the arm before rearming";
         } else {
           fault_latched_ = false;
+          control_fault_latched_ = false;
+          can_fault_latched_ = false;
+          encoder_fault_latched_ = false;
           fault_reason_.clear();
           control_owner_ = 0;
           control_request_id_ = 0;
@@ -677,11 +683,11 @@ ArmHardwareInterface::read(const rclcpp::Time & /*time*/,
     if (joint.folded_motor_count &&
         (now - joint.multi_turn_time > FEEDBACK_TIMEOUT ||
          now - joint.pending_feedback_time > FEEDBACK_TIMEOUT)) {
-      latch_fault("folded encoder reference lost: " + joint.name, true);
+      latch_fault("folded encoder reference lost: " + joint.name, true, FaultCategory::Encoder);
     }
     if (joint.has_position_feedback &&
         now - joint.last_feedback_time > FEEDBACK_TIMEOUT) {
-      latch_fault("encoder feedback timeout: " + joint.name, true);
+      latch_fault("encoder feedback timeout: " + joint.name, true, FaultCategory::Encoder);
     }
     if (joint.has_pending_status1 &&
         (!joint.capture_folded_origin || joint.folded_motor_count)) {
@@ -715,7 +721,7 @@ ArmHardwareInterface::read(const rclcpp::Time & /*time*/,
           joint.estop_hold_position = *position;
         }
       } else {
-        latch_fault("invalid or ambiguous encoder: " + joint.name);
+        latch_fault("invalid or ambiguous encoder: " + joint.name, false, FaultCategory::Encoder);
         joint.has_position_feedback = false;
         motion_inhibited_ = true;
         trajectory_rearm_ready_ = false;
@@ -859,6 +865,9 @@ void ArmHardwareInterface::publish_status() {
   telemetry_interfaces::msg::ArmControlStatus status;
   status.hardware_active = active_ && static_cast<bool>(can_pub_);
   status.control_owner = control_owner_;
+  status.control_fault_latched = control_fault_latched_;
+  status.can_fault_latched = can_fault_latched_;
+  status.encoder_fault_latched = encoder_fault_latched_;
   status.estop_clear = estop_clear(now);
   status.feedback_fresh = all_feedback_fresh(now);
   status.motor_status_safe = all_motor_status_safe(now);
@@ -918,7 +927,7 @@ void ArmHardwareInterface::can_frame_callback(const can_msgs::msg::Frame &msg) {
       return; // Do not renew health from queued replies.
   }
   if (msg.is_error) {
-    latch_fault("CAN error frame", true);
+    latch_fault("CAN error frame", true, FaultCategory::Can);
     return;
   }
   if (msg.is_extended || msg.is_rtr) {
@@ -932,7 +941,7 @@ void ArmHardwareInterface::can_frame_callback(const can_msgs::msg::Frame &msg) {
 
   if (joint->capture_folded_origin && msg.dlc == 7 && msg.data[0] == 0xA3) {
     if ((uint16_t(msg.data[1]) | (uint16_t(msg.data[2]) << 8)) >= 16384) {
-      latch_fault("invalid multi-turn encoder payload: " + joint->name, true);
+      latch_fault("invalid multi-turn encoder payload: " + joint->name, true, FaultCategory::Encoder);
       return;
     }
     joint->multi_turn_count = motor_driver_->read_multi_turn(msg);
@@ -944,7 +953,7 @@ void ArmHardwareInterface::can_frame_callback(const can_msgs::msg::Frame &msg) {
   if (msg.data[0] == 0xA4) {
     // Status 1: temperature, current, speed, angle
     if ((uint16_t(msg.data[6]) | (uint16_t(msg.data[7]) << 8)) >= 16384) {
-      latch_fault("invalid encoder payload: " + joint->name, joint->capture_folded_origin);
+      latch_fault("invalid encoder payload: " + joint->name, joint->capture_folded_origin, FaultCategory::Encoder);
       return;
     }
     auto stat = motor_driver_->read_status_1(msg);
@@ -1138,8 +1147,11 @@ bool ArmHardwareInterface::estop_clear(
 }
 
 void ArmHardwareInterface::latch_fault(const std::string &reason,
-                                       bool lost_reference) {
+                                       bool lost_reference, FaultCategory category) {
   healthy_since_ = {};
+  control_fault_latched_ = true;
+  if (category == FaultCategory::Can) can_fault_latched_ = true;
+  if (category == FaultCategory::Encoder) encoder_fault_latched_ = true;
   if (!fault_latched_ || fault_reason_.find("startup") == 0)
     fault_reason_ = reason;
   fault_latched_ = true;

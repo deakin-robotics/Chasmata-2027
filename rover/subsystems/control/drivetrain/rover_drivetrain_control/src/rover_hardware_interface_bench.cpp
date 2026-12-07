@@ -452,9 +452,14 @@ CallbackReturn RoverHardwareInterface::benchActivate()
   write_blocked_logged_.store(false, std::memory_order_release);
   active_ = true;
   if (safety_fault_publisher_) { std_msgs::msg::Bool message; message.data = false; safety_fault_publisher_->publish(message); }
-  RCLCPP_WARN(logger(), "Drivetrain active: profile cap %.0f motor RPM, %.0f Hz, stop deadline %.0f ms. "
-    "Wheels off the ground; someone must hold the power cutoff.", bench_rpm_cap_,
-    timing_.update_hz, bench_stop_deadline_ms_);
+  if (bench_motion_enabled_) {
+    RCLCPP_WARN(logger(), "Bench drivetrain active: cap %.0f motor RPM, %.0f Hz, stop deadline %.0f ms. "
+      "Wheels off the ground; someone must hold the power cutoff.", bench_rpm_cap_,
+      timing_.update_hz, bench_stop_deadline_ms_);
+  } else {
+    RCLCPP_WARN(logger(), "Normal drivetrain active: %.0f Hz, stop deadline %.0f ms. "
+      "Supervise operation with someone at the power cutoff.", timing_.update_hz, bench_stop_deadline_ms_);
+  }
   return CallbackReturn::SUCCESS;
 }
 

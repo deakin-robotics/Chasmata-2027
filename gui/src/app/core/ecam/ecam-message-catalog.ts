@@ -5,6 +5,18 @@ import { EcamAlertCode, EcamAlertDefinition } from './ecam-alert.types';
  * Features raise stable codes; they do not choose colours or user-facing text.
  */
 export const ECAM_MESSAGE_CATALOG: Readonly<Record<EcamAlertCode, EcamAlertDefinition>> = {
+  ROVER_ECAM_REPORTER_STALE: {
+    code: 'ROVER_ECAM_REPORTER_STALE',
+    source: 'SYSTEM',
+    severity: 'warning',
+    text: 'ROVER ECAM REPORTER STALE',
+  },
+  BASE_STATION_ECAM_REPORTER_STALE: {
+    code: 'BASE_STATION_ECAM_REPORTER_STALE',
+    source: 'SYSTEM',
+    severity: 'warning',
+    text: 'BASE STATION ECAM REPORTER STALE',
+  },
   BASE_STATION_HEARTBEAT_LOST: {
     code: 'BASE_STATION_HEARTBEAT_LOST',
     source: 'ARM',

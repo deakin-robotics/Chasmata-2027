@@ -90,6 +90,8 @@ will be added after the responsible leads confirm the required operator steps.
 | `POWER_RAIL_FAULT` | POWER | fault | POWER RAIL FAULT | A monitored power rail reports a fault. |
 | `POWER_TOTAL_POWER_UNAVAILABLE` | POWER | warning | TOTAL POWER UNAVAILABLE | Total system-power telemetry is unavailable. |
 | `ROVER_HEARTBEAT_LOST` | LINK | fault | ROVER HEARTBEAT LOST | The rover heartbeat is no longer received. |
+| `ROVER_ECAM_REPORTER_STALE` | SYSTEM | warning | ROVER ECAM REPORTER STALE | A Rover alert reporter has stopped updating or did not start. |
+| `BASE_STATION_ECAM_REPORTER_STALE` | SYSTEM | warning | BASE STATION ECAM REPORTER STALE | A BaseStation alert reporter has stopped updating or did not start. |
 | `SYSTEM_CPU_HIGH` | SYSTEM | warning | CPU LOAD HIGH | CPU usage exceeds the configured acceptable range. |
 | `SYSTEM_CRITICAL_FAULT` | SYSTEM | fault | SYSTEM CRITICAL FAULT | The system reports a critical fault requiring operator attention. |
 | `SYSTEM_DIAGNOSTICS_UNAVAILABLE` | SYSTEM | warning | SYSTEM DIAGNOSTICS UNAVAILABLE | Required system diagnostics are unavailable. |
