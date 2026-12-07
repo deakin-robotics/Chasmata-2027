@@ -1,5 +1,6 @@
 # Illustrative normal-profile configuration. Replace device, motor, geometry,
 # and timing values with the values for the drivetrain; timings are not measurements.
+# This example is currently refused: 61 ms exceeds the 33.3 ms (50%) limit at 15 Hz.
 serial_device: /dev/ttyACM0
 baud_rate: 38400
 parity: 'N'

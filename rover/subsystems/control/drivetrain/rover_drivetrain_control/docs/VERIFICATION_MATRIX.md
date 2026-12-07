@@ -13,7 +13,7 @@ This is a tracked artifact, **not** an acceptance certificate.
 | Per-wheel telemetry (speed, faults) | Worker publishes validated wheel speeds and fault codes for Rover telemetry and ECAM | Mock-tested |
 | Stop deadline | Both profiles broadcast stop and check each drive reports status 0; each profile uses its configured deadline | Mock-tested; status 0 indicates stop accepted |
 | No automatic re-arming after a fault | Fault, lost feedback and failed-command stops latch until successful reactivation | Mock-tested |
-| Bus cycle budget | A configured cycle longer than its period is rejected; over 50% utilisation emits a warning | Configured values are not themselves measurements |
+| Bus cycle budget | A configured cycle over 50% of its period is rejected | At 38400 baud the four-drive wire-time floor exceeds 50% of a 15 Hz period |
 | Communication health counted per cycle | The worker uses per-slave cycle counters and stops on loss | Mock-tested |
 | A drive that misses an exchange is skipped for the rest of that cycle | The worker uses the driver cycle accounting to skip further exchanges for that drive | Mock-tested |
 | Liveness heartbeat from a monotonic clock | Monotonic raw heartbeat updated before `read` and `write` | No external heartbeat sink; no hardware watchdog |

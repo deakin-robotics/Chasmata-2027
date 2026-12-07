@@ -101,7 +101,7 @@ ros2 launch rover_drivetrain_control drivetrain.launch.py \
 
 The config has one `serial_device` and `baud_rate`, shared serial framing, required timing values, and one unique slave ID per wheel. The example holds the 12 Nov 2026 bench values (adapter path, baud, timings and slave IDs); gearing, RPM limits and wheel geometry are placeholders. The launch runs in `/drivetrain`; twist drive and per-wheel drive share the same wheel interfaces, so only one controller can be active at a time. Per-wheel commands use `[front_left, rear_left, front_right, rear_right]` in rad/s.
 
-The normal profile uses the asynchronous worker for control and telemetry. See `config/drivetrain_hardware.normal.example.yaml` for its configuration shape; its timing and motor values are illustrative, not measured. The bench profile below applies its own speed cap and stop deadline. Configure the serial connection, wheel mapping, motor limits, pole pairs and timing values for the drivetrain.
+The normal profile uses the asynchronous worker for control and telemetry. See `config/drivetrain_hardware.normal.example.yaml` for its configuration shape; its timing and motor values are illustrative, not measured. The normal example is currently refused: at 38400 baud the four-drive wire-time floor exceeds the 33.3 ms limit for 50% utilisation at 15 Hz. The bench profile below applies its own speed cap and stop deadline. Configure the serial connection, wheel mapping, motor limits, pole pairs and timing values for the drivetrain.
 
 Wheel geometry in `config/drivetrain_controllers.yaml` and `urdf/drivetrain.urdf.xacro` is placeholder data. The standalone diagnostics node is read-only; the hardware interface publishes drivetrain feedback for Rover telemetry.
 

@@ -336,18 +336,15 @@ void testConfigurePublishesReportedFault()
   executor->remove_node(observer);
 }
 
-void testProductionConfigurationAndActivation()
+void testProductionTimingRefusal()
 {
   for (bool explicit_false : {true, false}) {
     resetDrives();
     auto p = params(false);
     if (explicit_false) p.hardware_info.hardware_parameters["bench_motion_enabled"] = "false";
     Hardware hw;
-    CHECK(hw.on_init(p) == CallbackReturn::SUCCESS);
-    CHECK(hw.on_configure(lifecycle_state) == CallbackReturn::SUCCESS);
-    CHECK(hw.on_activate(lifecycle_state) == CallbackReturn::SUCCESS);
-    CHECK(cycle(hw) == ReturnType::OK);
-    CHECK(hw.on_deactivate(lifecycle_state) == CallbackReturn::SUCCESS);
+    // The 38400 baud wire-time floor exceeds 50% of a 15 Hz cycle.
+    CHECK(hw.on_init(p) == CallbackReturn::ERROR);
   }
   // Without bench mode, 9600 baud and a lower rate are still refused.
   for (const auto & [key, value] : std::vector<std::pair<std::string, std::string>>{
@@ -373,7 +370,9 @@ void testBenchParameterRefusals()
       {"baud_rate", "19200"},
       {"measured_worst_bus_cycle_ms", "100"},     // below the 187.5 ms wire floor
       {"measured_stop_wire_budget_ms", "100"},    // below the 153.6 ms stop floor
-      {"bench_stop_deadline_ms", "1000"}}) {      // < 110 + 2 x 500 + 200
+      {"bench_stop_deadline_ms", "1000"},        // < 110 + 2 x 500 + 200
+      {"bench_stop_deadline_ms", "5001"},
+      {"stop_deadline_ms", "300.1"}}) {
     auto p = params(true);
     p.hardware_info.hardware_parameters[key] = value;
     Hardware hw;
@@ -381,7 +380,7 @@ void testBenchParameterRefusals()
   }
   {
     auto p = params(true);
-    p.hardware_info.hardware_parameters["bench_stop_deadline_ms"] = "5001";  // no arbitrary maximum
+    p.hardware_info.hardware_parameters["bench_stop_deadline_ms"] = "5000";
     Hardware hw;
     CHECK(hw.on_init(p) == CallbackReturn::SUCCESS);
   }
@@ -1102,6 +1101,12 @@ int main(int argc, char ** argv)
   p.executor = executor;
   p.clock = std::make_shared<rclcpp::Clock>();
   Hardware hw;
+#ifdef DRIVETRAIN_PRODUCTION_WORKER_TEST
+  // The documented normal configuration cannot satisfy the restored 50% limit.
+  CHECK(hw.init(p) == CallbackReturn::ERROR);
+  rclcpp::shutdown();
+  return 0;
+#else
   CHECK(hw.init(p) == CallbackReturn::SUCCESS);
   auto commands = hw.export_command_interfaces();
   (void)hw.export_state_interfaces();
@@ -1109,9 +1114,6 @@ int main(int argc, char ** argv)
   delay_optional_read.store(true);
   optional_read_started.store(false);
   CHECK(hw.on_activate(lifecycle_state) == CallbackReturn::SUCCESS);
-#ifdef DRIVETRAIN_PRODUCTION_WORKER_TEST
-  mandatory_read_delay_ms.store(7);
-#endif
   for (auto & command : commands) (void)command.set_value(0.5);
   const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(4);
   while (!optional_read_started.load() && std::chrono::steady_clock::now() < until) {
@@ -1176,12 +1178,13 @@ int main(int argc, char ** argv)
   CHECK(hw.on_shutdown(lifecycle_state) == CallbackReturn::SUCCESS);
   CHECK(allStopped());
   rclcpp::shutdown();
+#endif
 }
 #else
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
-  testProductionConfigurationAndActivation();
+  testProductionTimingRefusal();
   testBenchParameterRefusals();
   testConfigureRefusals();
   testActivationSequence();

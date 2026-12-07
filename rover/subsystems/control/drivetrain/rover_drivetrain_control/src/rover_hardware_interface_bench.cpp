@@ -107,8 +107,9 @@ bool RoverHardwareInterface::parseBenchConfiguration()
     return false;
   }
   if (!std::isfinite(bench_stop_deadline_ms_) || bench_stop_deadline_ms_ <= 0.0 ||
-      bench_stop_deadline_ms_ >= static_cast<double>(std::numeric_limits<std::int64_t>::max()) / 1e6) {
-    RCLCPP_ERROR(logger(), "The configured stop deadline must be positive and representable.");
+      bench_stop_deadline_ms_ > core::BENCH_MAX_STOP_DEADLINE_MS) {
+    RCLCPP_ERROR(logger(), "The configured stop deadline must be above 0 and at most %.0f ms.",
+      core::BENCH_MAX_STOP_DEADLINE_MS);
     return false;
   }
 

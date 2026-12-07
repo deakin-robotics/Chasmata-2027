@@ -124,6 +124,7 @@ if(BUILD_TESTING)
   target_link_libraries(test_bench_worker ${PROJECT_NAME}_core)
   add_test(NAME drivetrain_background_worker COMMAND test_bench_worker)
 
+  # The current normal profile cannot satisfy the restored 50% timing limit.
   add_executable(test_production_worker test/test_bench_motion.cpp
     src/rover_hardware_interface.cpp src/rover_hardware_interface_bench.cpp
     src/bld305s_driver.cpp)
@@ -132,7 +133,7 @@ if(BUILD_TESTING)
   target_include_directories(test_production_worker PRIVATE include ${LIBMODBUS_INCLUDE_DIRS})
   ament_target_dependencies(test_production_worker hardware_interface pluginlib rclcpp rclcpp_lifecycle sensor_msgs std_msgs)
   target_link_libraries(test_production_worker ${PROJECT_NAME}_core)
-  add_test(NAME drivetrain_normal_background_worker COMMAND test_production_worker)
+  add_test(NAME drivetrain_normal_timing_refusal COMMAND test_production_worker)
 
   # Unpopulated telemetry must never claim success or valid data.
   add_executable(test_telemetry_defaults test/test_telemetry_defaults.cpp)

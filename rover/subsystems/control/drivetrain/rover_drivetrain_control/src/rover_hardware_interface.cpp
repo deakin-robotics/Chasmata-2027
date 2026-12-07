@@ -537,6 +537,10 @@ bool RoverHardwareInterface::parseConfiguration()
       !required_timing("late_trigger_ms", timing_.late_trigger_ms)) {
     return false;
   }
+  if (timing_.stop_deadline_ms > 300.0) {
+    RCLCPP_ERROR(logger(), "Stop deadline must not exceed the 300 ms team target.");
+    return false;
+  }
   if (!bench_motion_enabled_ && std::abs(timing_.update_hz - 15.0) > 0.01) {
     RCLCPP_ERROR(logger(), "The drivetrain component rate must be 15 Hz.");
     return false;
@@ -551,9 +555,6 @@ bool RoverHardwareInterface::parseConfiguration()
   if (!timing_check.ok) {
     RCLCPP_ERROR(logger(), "Timing refusal: %s", timing_check.reason.c_str());
     return false;
-  }
-  if (timing_.worst_bus_cycle_ms > 500.0 / timing_.update_hz) {
-    RCLCPP_WARN(logger(), "Configured bus cycle uses over 50%% of the cycle period.");
   }
   RCLCPP_INFO(logger(), "Configured timing values pass arithmetic checks.");
 
