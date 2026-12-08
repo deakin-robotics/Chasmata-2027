@@ -194,8 +194,8 @@ A local browser failure should identify its station. For example, a Driver brows
 
 The current System Display page set is:
 
-- `DRIVE` — wheel and motor status, commanded versus actual motion, controller health, and drive faults.
-- `ARM` — joint positions, soft limits, position-sensor validity, protection state, and planner status.
+- `DRIVE` — wheel telemetry, commanded versus actual motion, and odometry.
+- `ARM` — joint telemetry, motor current and temperature, and planner status.
 - `POWER` — battery voltage, current draw, power-rail health, and subsystem power where available.
 - `LINK` — ROS/network health, latency, packet loss, and controller connections.
 - `CAMERA` — feed availability and stream health.
@@ -205,9 +205,12 @@ The current System Display page set is:
 
 ### Current System Display implementation
 
-The current GUI implementation provides the following six SD pages. The values
-shown in these screenshots are mock telemetry pending the live rover telemetry
-contract.
+The current GUI implementation provides the following six SD pages. The ARM
+page displays joint feedback, direct commands, sensor status, motor temperature and current, and
+the DRIVE page displays wheel velocities and commands, from the selected Rover
+telemetry backends. Other fields on
+those pages remain unavailable until their telemetry is connected. POWER, LINK,
+CAMERA and SYSTEM still show mock values. The screenshots illustrate the layouts.
 
 ![Current DRIVE System Display page](../assets/system_display/drive.png)
 

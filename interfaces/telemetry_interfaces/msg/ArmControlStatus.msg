@@ -5,6 +5,10 @@ bool motor_status_safe
 bool motion_inhibited
 bool controller_ready
 string reason
+# Latched fault categories remain independent of the first human-readable reason.
+bool control_fault_latched
+bool can_fault_latched
+bool encoder_fault_latched
 # Direct-control readiness and joint configuration, in matching array order.
 bool direct_ready
 string[] joint_names
