@@ -109,7 +109,18 @@ The operator identified these combinations on 11 November 2026:
 | GIM4310-36 | GDZ34 |
 | GIM4305-10 | GDZ34 |
 
-The per-joint assignment and firmware versions have not yet been supplied. Do not infer gear ratios or joint mapping solely from these model strings.
+The operator reported this CAN ID assignment by model (18 December 2026). The joint column follows the URDF's `<joint>_can_id` mapping and is **not yet physically verified**: confirm each motor's ID by moving its joint by hand and watching that ID's feedback before relying on it.
+
+| Motor | CAN ID | Joint (per URDF mapping) |
+| --- | --- | --- |
+| GIM4310-36 | `0x01` | `base_joint` |
+| GIM8108-48 | `0x02` | `shoulder_joint` |
+| GIM8108-48 | `0x03` | `elbow_joint` |
+| GIM4305-10 | `0x04` | `yaw_joint` |
+| GIM4310-36 | `0x05` | `pitch_joint` |
+| GIM4305-10 | `0x06` | `roll_joint` |
+
+Firmware versions have not yet been supplied. Do not infer gear ratios solely from the model strings.
 
 Manufacturer reference: [SteadyWin support downloads](https://steadywin.cn/en/col.jsp?id=124), GDZXXX driver documents `3.02_20250714.zip`, containing custom CAN protocol `V3.07b0`. Inspection confirms the little-endian C1/C2 command layouts and A4/AE feedback layouts used here. Its C2 count is described per motor revolution; the operator-confirmed 1:1 direct drive means this is also one joint revolution. Verify the deployed firmware and encoder convention during commissioning. The [GDZ34 release notes](https://steadywin.cn/pd.jsp?fromColId=0&id=179) associate A4 support with firmware V3028. Older firmware must not be assumed compatible. The protocol includes a brake-output command, but its presence does not prove a brake is fitted or establish safe electrical polarity. This change sends no brake command and claims no verified hardware watchdog. Record those details during commissioning.
 
