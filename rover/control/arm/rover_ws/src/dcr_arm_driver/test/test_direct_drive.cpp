@@ -149,7 +149,7 @@ protected:
     for (auto it = frames.rbegin(); it != frames.rend(); ++it)
       if (it->id == id)
         return *it;
-    return {};
+    return can_msgs::msg::Frame{};
   }
   void stopped() {
     run(120ms);
@@ -167,12 +167,68 @@ protected:
     EXPECT_EQ(f.data[2], 1);
   }
 };
-TEST_F(DirectDriveTest, StartupIsLatchedAtMeasuredFoldedPose) {
+class StartupWithEstopTest : public DirectDriveTest {
+protected:
+  void SetUp() override {
+    stop = true;
+    DirectDriveTest::SetUp();
+  }
+};
+
+TEST_F(StartupWithEstopTest, HealthyStartupAllowsTrajectoryAndDirectDriveWithoutRearm) {
+  command(DirectDrive::SPEED, 5);
+  stopped();
+
+  rpm100 = 1000;
+  run(60ms);
+  stop = false;
+  run(120ms);
+  command(DirectDrive::SPEED, 5);
+  stopped();
+  rpm100 = 0;
+  run(60ms);
+  action_msgs::msg::GoalStatusArray goals_msg;
+  action_msgs::msg::GoalStatus goal;
+  goal.status = action_msgs::msg::GoalStatus::STATUS_EXECUTING;
+  goals_msg.status_list.push_back(goal);
+  goals->publish(goals_msg);
+  run(30ms);
+  ASSERT_EQ(latest().data[0], 0xC2);
+
+  goals_msg.status_list.front().status =
+      action_msgs::msg::GoalStatus::STATUS_SUCCEEDED;
+  goals->publish(goals_msg);
+  run(30ms);
+  command(DirectDrive::SPEED, 5);
+  speed();
+}
+
+class AmbiguousStartupTest : public StartupWithEstopTest {
+protected:
+  void SetUp() override {
+    angle = 8192; // Both +pi and -pi fit the fixture's limits.
+    StartupWithEstopTest::SetUp();
+  }
+};
+
+TEST_F(AmbiguousStartupTest, ConfirmFoldedPoseAllowsStartupWithoutRearm) {
+  EXPECT_FALSE(status.feedback_fresh);
+  stopped();
+  ASSERT_TRUE(call(folded));
+  stop = false;
+  run(650ms);
+  command(DirectDrive::SPEED, 5);
+  speed();
+}
+
+TEST_F(DirectDriveTest, HealthyStartupEnablesDirectDriveAtMeasuredFoldedPose) {
   stopped();
   EXPECT_TRUE(status.motion_inhibited);
   auto states = hardware.export_state_interfaces();
-  EXPECT_NEAR(states[0].get_value(), .5, .001);
-  ASSERT_TRUE(call(rearm));
+  ASSERT_FALSE(states.empty());
+  const auto position = states.front().get_optional<double>();
+  ASSERT_TRUE(position.has_value());
+  EXPECT_NEAR(*position, .5, .001);
   command(DirectDrive::SPEED, 5);
   speed();
 }
@@ -183,10 +239,6 @@ TEST_F(DirectDriveTest, DirectCommandLeaseExpiresWithHealthyFeedback) {
   run(300ms);
   stopped();
   EXPECT_TRUE(status.feedback_fresh);
-  command(DirectDrive::SPEED, 5);
-  stopped();
-  run(600ms);
-  ASSERT_TRUE(call(rearm));
   command(DirectDrive::SPEED, 5);
   speed();
 }
@@ -299,9 +351,42 @@ TEST_F(DirectDriveTest, InvalidCommandsDoNotReplaceValidCommand) {
   command(DirectDrive::POSITION, std::numeric_limits<double>::quiet_NaN());
   speed();
   command(DirectDrive::SPEED, 5);
-  command(DirectDrive::POSITION, 500);
+  command(DirectDrive::SPEED, 500);
   speed();
 }
+TEST_F(DirectDriveTest, DirectDriveCanRecoverOutsideControllerWindow) {
+  hardware.on_deactivate(rclcpp_lifecycle::State());
+  hardware_interface::InterfaceInfo position;
+  position.name = "position";
+  position.min = "-0.4";
+  position.max = "0.4";
+  params.hardware_info.joints.front().command_interfaces.push_back(position);
+  ASSERT_EQ(hardware.on_init(params), hardware_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(hardware.on_activate(rclcpp_lifecycle::State()),
+            hardware_interface::CallbackReturn::SUCCESS);
+  run(650ms); // Measured position is 0.5 rad.
+  ASSERT_TRUE(call(rearm));
+  EXPECT_FALSE(status.controller_ready);
+  command(DirectDrive::SPEED, 5);
+  speed();
+  command(DirectDrive::POSITION, 35);
+  run(200ms); // Past the speed lease, still within the position lease.
+  auto frame = latest();
+  ASSERT_EQ(frame.data[0], 0xC2);
+  EXPECT_NEAR(frame.data[1] | (frame.data[2] << 8), 35 * 16384.0 / 360, 2);
+  run(250ms);
+  stopped();
+  EXPECT_TRUE(status.feedback_fresh);
+  run(600ms);
+  ASSERT_TRUE(call(rearm));
+  action_msgs::msg::GoalStatusArray goals_msg;
+  action_msgs::msg::GoalStatus goal;
+  goal.status = action_msgs::msg::GoalStatus::STATUS_EXECUTING;
+  goals_msg.status_list.push_back(goal);
+  goals->publish(goals_msg);
+  stopped();
+}
+
 TEST_F(DirectDriveTest, PositionCommandIsRateLimited) {
   ASSERT_TRUE(call(rearm));
   frames.clear();
@@ -378,6 +463,13 @@ TEST_F(DirectDriveTest, ReleaseDoesNotResumeControllerTarget) {
   command(DirectDrive::SPEED, 5);
   command(DirectDrive::CONTROLLER);
   stopped();
+  action_msgs::msg::GoalStatusArray status_msg;
+  action_msgs::msg::GoalStatus goal;
+  goal.status = action_msgs::msg::GoalStatus::STATUS_EXECUTING;
+  status_msg.status_list.push_back(goal);
+  goals->publish(status_msg);
+  run(30ms);
+  EXPECT_EQ(latest().data[0], 0xC2);
 }
 TEST_F(DirectDriveTest, ActiveTrajectoryRejectsDirectAndRearm) {
   ASSERT_TRUE(call(rearm));
@@ -439,18 +531,56 @@ class RosEnvironment : public ::testing::Environment {
 static auto *const ros_environment =
     ::testing::AddGlobalTestEnvironment(new RosEnvironment);
 
-TEST_F(DirectDriveTest, DirectSpeedStopsOutwardAtLimitButAllowsRetreat) {
+TEST_F(DirectDriveTest, DirectSpeedCrossesUrdfLimitWithFreshFeedback) {
   ASSERT_TRUE(call(rearm));
-  angle = 8400; // ~3.22 rad, within 0.02 rad of the upper limit.
+  angle = 8400; // Just inside the URDF upper limit.
   run(60ms);
   command(DirectDrive::SPEED, 5);
-  auto output = latest();
-  EXPECT_EQ(output.data[0], 0xC1);
-  EXPECT_EQ(output.data[1], 0);
-  command(DirectDrive::SPEED, -5);
-  output = latest();
-  EXPECT_EQ(output.data[1], 0x0c);
-  EXPECT_EQ(output.data[2], 0xfe);
+  speed();
+  angle = 8500; // Outside the URDF upper limit.
+  command(DirectDrive::SPEED, 5);
+  speed();
+  EXPECT_TRUE(status.feedback_fresh);
+  EXPECT_FALSE(status.controller_ready);
+}
+
+TEST_F(DirectDriveTest, DirectPositionTakesShortestTurnAcrossUrdfLimit) {
+  ASSERT_TRUE(call(rearm));
+  angle = 8100; // Just under +180 degrees.
+  run(60ms);
+
+  command(DirectDrive::POSITION, -170);
+  auto frame = latest();
+  ASSERT_EQ(frame.data[0], 0xC2);
+  EXPECT_GT(frame.data[1] | (frame.data[2] << 8), 8100);
+  EXPECT_EQ(frame.data[3], 0);
+  EXPECT_EQ(frame.data[4], 0);
+
+  angle = 8750; // Above +190 degrees, beyond the URDF limit.
+  command(DirectDrive::POSITION, 190); // Equivalent to -170.
+  frame = latest();
+  ASSERT_EQ(frame.data[0], 0xC2);
+  EXPECT_NEAR(frame.data[1] | (frame.data[2] << 8), 190 * 16384.0 / 360, 2);
+  EXPECT_TRUE(status.feedback_fresh);
+  EXPECT_FALSE(status.controller_ready);
+}
+
+TEST_F(DirectDriveTest, DirectPositionTakesNegativeTurnThroughEncoderZero) {
+  ASSERT_TRUE(call(rearm));
+  command(DirectDrive::POSITION, 350);
+  auto frame = latest();
+  ASSERT_EQ(frame.data[0], 0xC2);
+  EXPECT_LT(frame.data[1] | (frame.data[2] << 8), 1304);
+
+  angle = 16200; // Wrapped encoder sample just below zero.
+  command(DirectDrive::POSITION, 350);
+  run(220ms);
+  frame = latest();
+  ASSERT_EQ(frame.data[0], 0xC2);
+  EXPECT_EQ(frame.data[3], 0xff);
+  EXPECT_EQ(frame.data[4], 0xff);
+  const int count = (frame.data[1] | (frame.data[2] << 8)) - 65536;
+  EXPECT_NEAR(count, -10 * 16384.0 / 360, 2);
 }
 
 TEST(MotorProtocol, GdzV307CommandVectors) {

@@ -10,18 +10,19 @@ The operator confirmed that the motors directly drive the joints with a 1:1 mech
 
 | Condition | Driver response | Recovery |
 | --- | --- | --- |
-| Startup/reactivation | Zero-speed requests, latched inhibit, no automatic home or movement to zero | Fresh feedback, fresh E-stop-clear heartbeat, stable arm and explicit `/arm/rearm` |
+| Initial startup | Zero-speed requests until the startup checks pass and a fresh command arrives | At least 500 ms of healthy feedback, a live clear E-stop heartbeat and stationary joints |
 | Missing any encoder/status for 250 ms | Inhibit all joints, clear direct commands, send zero speed | Restore communication, inspect/support arm, cancel goals, dwell and rearm |
 | Encoder feedback lost | Discard turn references for the whole arm | Resolve from unambiguous feedback or physically confirm calibrated folded pose |
 | Any nonzero motor fault byte / CAN error frame | Latch fault, stop requests | Diagnose/reset hardware using verified procedure; never auto-clear; rearm only after health recovers |
 | Invalid 14-bit encoder payload, ambiguous/out-of-limit position | Latch inhibit | Correct feedback/calibration/reference; rearm |
 | Measured speed > 1.5 × URDF velocity + 0.1 rad/s | Latch inhibit | Stabilize, investigate cause, rearm |
-| E-stop asserted, unknown, or heartbeat absent for 500 ms | Latch inhibit | Clear via live authority, then explicit rearm |
-| Direct position/speed command not refreshed within 250 ms | Clear direct commands and latch inhibit | Explicit rearm and new command stream |
+| E-stop asserted before the first clear heartbeat | Block motion | Clear via live authority and send a fresh command once the startup checks pass |
+| E-stop asserted after the first clear heartbeat, or clear heartbeat expires after 500 ms | Latch inhibit | Clear via live authority, then explicit rearm |
+| Direct position refresh exceeds 500 ms or speed refresh exceeds 250 ms | Clear direct commands and request zero speed | Start a fresh command stream |
 | Nonfinite/out-of-limit controller command during enabled controller motion | Latch inhibit | Cancel/repair goal, rearm |
-| Direct-control release | Latch inhibit; do not resume an old controller target | Rearm and submit new trajectory |
+| Direct-control release | Clear direct commands and request zero speed | Submit a fresh direct command or trajectory |
 | Direct command during active trajectory | Reject | Cancel trajectory before selecting direct control |
-| Lifecycle deactivation/error/shutdown | Stop requests and publish inactive readiness | Startup procedure again |
+| Lifecycle deactivation/error/shutdown | Stop requests and publish inactive readiness | Restore the driver and rearm if reactivating the same hardware interface |
 | Host/process failure or complete CAN/power loss | Host cannot guarantee delivery or stopping | Independent motor watchdog, brakes/support and hardware stop required |
 
 These categories are explicit coverage, not a claim to account for every possible physical fault. Unreported overtemperature/current/voltage faults, silent encoder zero resets, mechanical failures, joint collisions and multiple competing publishers cannot be fully detected from these two CAN status payloads. The URDF has no validated collision geometry. Software command limiting does not establish the motor's actual speed/current limits.
@@ -32,7 +33,7 @@ A single rover-side safety authority must publish `/estop` continuously, includi
 
 DirectDrive position and speed commands must be streamed at least 10 Hz while held. The existing message has no source timestamp or sequence field: the lease measures receipt time. Loss detection cannot distinguish a delayed upstream command arriving as new; keep upstream queues bounded and implement a stamped authority contract before remote deployment.
 
-Only a newly accepted trajectory after rearm can release controller inhibition. The trajectory controller has path tolerance 0.15 rad, goal tolerance 0.02 rad and goal-time tolerance 1 s per the supplied profile. These are provisional commissioning values; validate them against the real mechanism. Clients can supply their own tolerances, so require approved action clients during testing.
+A newly accepted trajectory can enable controller output when the arm is healthy and direct control is idle. The trajectory controller has path tolerance 0.15 rad, goal tolerance 0.02 rad and goal-time tolerance 3 s in the full-arm profile. These are provisional commissioning values; validate them against the real mechanism. Clients can supply their own tolerances, so require approved action clients during testing.
 
 ### Folded startup and movement during CAN loss
 
@@ -76,7 +77,7 @@ Bring up the real SocketCAN adapter separately at its verified bitrate. The hard
 2. Start bridge and arm stack. Inspect `/arm/joint_states`, motor telemetry and `/arm/control/status`. Confirm actual folded angles and signs before commanding motion.
 3. Resolve an ambiguous folded turn only through the supported physical check above. Correct controller faults using the confirmed motor procedure.
 4. Publish the current E-stop state from the live safety authority. To clear, maintain `false` continuously. Cancel active or canceling trajectory goals.
-5. Require at least 500 ms of healthy feedback, and a stationary arm. Call `/arm/rearm` (`std_srvs/srv/Trigger`). Check the response; a failure is not permission to move.
+5. At startup or after a latched fault, wait for at least 500 ms of healthy feedback and a stationary arm. For a latched fault, call `/arm/rearm` (`std_srvs/srv/Trigger`) and require a successful response.
 6. Issue a new small bounded trajectory or a continuously refreshed direct command. All position outputs are slew-limited against the last sent target using the URDF velocity and at most 40 ms per update. This limits setpoint change, not guaranteed motor speed.
 7. On any fault, support and inspect the arm before recovery. Communication restoration and clearing E-stop never resume old motion. Repeat the relevant steps and rearm deliberately.
 

@@ -93,7 +93,7 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](rover_ws/sr
 
 | Interface | Type | Purpose |
 | --- | --- | --- |
-| `/arm/direct_drive` | `dcr_arm_driver/msg/DirectDrive` | Per-joint direct position (degrees) or speed (RPM), refreshed at least 10 Hz |
+| `/arm/direct_drive` | `dcr_arm_driver/msg/DirectDrive` | Per-joint shortest-turn position (degrees modulo 360) or speed (RPM), refreshed at least 10 Hz |
 | `/estop` | `std_msgs/msg/Bool` | Live stop state; clear heartbeat expires after 500 ms |
 | `/arm/rearm` | `std_srvs/srv/Trigger` | Explicit recovery after healthy feedback, live clear E-stop and stationary arm |
 | `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Physically confirm calibrated encoder turn after feedback loss |
@@ -104,6 +104,8 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](rover_ws/sr
 | `/socketcan_bridge/tx`, `/socketcan_bridge/rx` | `can_msgs/msg/Frame` | CAN transport to and from the bridge |
 
 The driver latches inhibition on stale feedback/status (250 ms), reported motor fault, invalid or ambiguous encoder, overspeed, CAN error frame, asserted/unknown/stale E-stop, expired direct command, invalid controller target, and lifecycle shutdown/error. Inhibition requests zero speed and rejects motion. A stop request cannot cross a disconnected CAN bus or guarantee torque after power loss. The driver never homes automatically, resumes an old command after recovery, or clears motor faults automatically. See the commissioning guide for recovery steps and physical stop requirements.
+
+Direct drive can move beyond both software position windows. Trajectories still enforce their configured position bounds. Read the [direct-drive operating procedure](rover_ws/src/dcr_arm_driver/README.md#streamed-direct-control) before operating the mechanism.
 
 Wrapped encoder feedback may not identify a unique joint turn when multiple revolutions fit the configured range. The driver inhibits motion when it cannot establish an unambiguous reference. After encoder feedback is lost, it discards the prior turn reference because the arm may have moved while disconnected. The folded-pose confirmation service only restores a calibrated turn reference after a physical check; it does not move or home the arm.
 

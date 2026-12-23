@@ -33,8 +33,11 @@ struct JointInfo {
   double folded_reference = 0.0;
   bool folded_reference_configured = false;
   bool folded_confirmed = false;
+  bool needs_folded_reference = false;
   double position = 0.0;
   double velocity = 0.0;
+  double controller_min = 0.0;
+  double controller_max = 0.0;
   double position_min = 0.0;
   double position_max = 0.0;
   double max_velocity = 0.0;
@@ -60,7 +63,7 @@ struct JointInfo {
   // Protected by lifecycle_mutex_; controller-owned position_command is
   // untouched.
   uint8_t direct_mode = dcr_arm_driver::msg::DirectDrive::CONTROLLER;
-  double direct_value = 0.0;
+  double direct_value = 0.0; // Selected unwrapped degrees or RPM.
 };
 
 class ArmHardwareInterface : public hardware_interface::SystemInterface {
@@ -116,14 +119,17 @@ private:
   bool motion_enabled_{false};
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr folded_service_;
   void send_frame(can_msgs::msg::Frame frame);
-  bool fault_latched_{true};
+  bool fault_latched_{false};
+  bool startup_ready_{false};
   bool ever_ready_{false};
-  std::string fault_reason_{"startup: explicit rearm required"};
+  std::string fault_reason_;
   std::chrono::steady_clock::time_point healthy_since_{};
   std::chrono::steady_clock::time_point last_estop_{};
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr rearm_service_;
   void latch_fault(const std::string &reason, bool lost_reference = false);
+  void stop_commands();
   bool estop_clear(std::chrono::steady_clock::time_point now) const;
+  bool joints_stationary() const;
 
   // CAN bridge topics: publish outgoing frames on .../tx, receive on .../rx
   rclcpp::Publisher<can_msgs::msg::Frame>::SharedPtr can_pub_;
@@ -144,6 +150,7 @@ private:
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr estop_sub_;
   std::atomic<bool> estop_asserted_{false};
   bool estop_state_received_{false};
+  bool estop_clear_received_{false};
   bool motion_inhibited_{true};
   bool trajectory_rearm_ready_{false};
   bool trajectory_goal_active_{false};
@@ -157,6 +164,7 @@ private:
   void can_frame_callback(const can_msgs::msg::Frame &msg);
   void trajectory_status_callback(const action_msgs::msg::GoalStatusArray &msg);
   void direct_drive_callback(const dcr_arm_driver::msg::DirectDrive &msg);
+  bool inside_controller_limits() const;
   bool all_feedback_fresh(std::chrono::steady_clock::time_point now) const;
   bool all_motor_status_safe(std::chrono::steady_clock::time_point now) const;
   void publish_status();
