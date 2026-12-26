@@ -30,7 +30,7 @@ public:
   explicit JointStateBackend(rclcpp::Node & node)
   {
     publisher_ = node.create_publisher<sensor_msgs::msg::JointState>("/telemetry/arm/joint_states", 10);
-    subscriber_ = node.create_subscription<sensor_msgs::msg::JointState>("/arm/joint_states", 10,
+    subscriber_ = node.create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10,
       [this](const sensor_msgs::msg::JointState & message) { publisher_->publish(message); });
     trajectory_publisher_ = node.create_publisher<sensor_msgs::msg::JointState>("/telemetry/arm/trajectory_commands", 10);
     trajectory_subscriber_ = node.create_subscription<control_msgs::action::FollowJointTrajectory::Impl::FeedbackMessage>(
@@ -78,7 +78,7 @@ public:
         if (message.data.size() != 2 || message.data[0] < 1 || message.data[0] > 6 || message.data[1] < 0 || message.data[1] > 255) return;
         simulated_faults_[static_cast<std::size_t>(message.data[0] - 1)] = static_cast<std::uint8_t>(message.data[1]);
       });
-    joint_subscriber_ = node.create_subscription<sensor_msgs::msg::JointState>("/arm/joint_states", 10,
+    joint_subscriber_ = node.create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10,
       [this](const sensor_msgs::msg::JointState & state) {
         static const std::array<std::string, 6> names{"base_joint", "shoulder_joint", "elbow_joint", "yaw_joint", "pitch_joint", "roll_joint"};
         const auto now = std::chrono::steady_clock::now();
@@ -95,7 +95,7 @@ public:
         }
         last_joint_state_ = now;
       });
-    joy_subscriber_ = node.create_subscription<sensor_msgs::msg::Joy>("/arm/joy", 10,
+    joy_subscriber_ = node.create_subscription<sensor_msgs::msg::Joy>("/arm/control/joy", 10,
       [this](const sensor_msgs::msg::Joy & joy) {
         if (mode_() != "MANUAL" || joy.axes.size() <= 9 || joy.buttons.size() <= 4) return;
         if (!std::isfinite(joy.axes[8]) || !std::isfinite(joy.axes[9]) ||

@@ -16,8 +16,8 @@ const std::map<std::string, std::pair<double, double>> limits{
 ArmMockDriver::ArmMockDriver(const rclcpp::NodeOptions & options) : Node("arm_mock_driver", options)
 {
   for (const auto * name : names) positions_[name] = 0.0;
-  state_pub_ = create_publisher<sensor_msgs::msg::JointState>("/arm/joint_states", 10);
-  command_sub_ = create_subscription<sensor_msgs::msg::JointState>("/arm/joint_commands", 10,
+  state_pub_ = create_publisher<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10);
+  command_sub_ = create_subscription<sensor_msgs::msg::JointState>("/arm/driver/joint_commands", 10,
     [this](sensor_msgs::msg::JointState::ConstSharedPtr msg) { on_command(*msg); });
   state_timer_ = create_wall_timer(std::chrono::milliseconds(100), [this] { publish_state(); });
 }

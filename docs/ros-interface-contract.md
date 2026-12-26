@@ -149,7 +149,7 @@ indices above match its output when the gamepad exposes four raw axes.
 ### Arm gamepad input
 
 ```yaml
-topic: /arm/joy
+topic: /arm/control/joy
 type: sensor_msgs/msg/Joy
 publisher: GUI
 subscriber: Rover Control
@@ -223,10 +223,10 @@ The mock integrates each nonzero Arm axis using a 0.02 second step and
 ### Arm joint targets
 
 ```yaml
-topic: /arm/joint_commands
+topic: /arm/driver/joint_commands
 type: sensor_msgs/msg/JointState
-publisher: ROS joint command client
-subscriber: Rover Control
+publisher: Rover Control
+subscriber: arm_mock_driver
 contract:
   header: {type: std_msgs/msg/Header}
   name: {type: string[]}
@@ -264,14 +264,14 @@ velocity: []
 effort: []
 ```
 
-The current GUI has no publisher for /arm/joint_commands. The mock clamps known
+The current GUI has no publisher for /arm/driver/joint_commands. The mock clamps known
 joints to its configured limits and immediately mirrors accepted targets into
-/arm/joint_states.
+/arm/telemetry/joint_states.
 
 ### Arm orientation lock
 
 ```yaml
-topic: /arm/orientation_lock
+topic: /arm/ik/orientation_lock
 type: std_msgs/msg/Bool
 publisher: GUI
 subscriber: Rover Control and base-station MoveIt bridge
@@ -294,7 +294,7 @@ data: true
 ### MoveIt target pose
 
 ```yaml
-topic: /arm/target_pose
+topic: /arm/ik/target_pose
 type: geometry_msgs/msg/PoseStamped
 publisher: GUI Arm MoveIt provider
 subscriber: Base-station MoveIt bridge
@@ -314,7 +314,7 @@ behavior:
   finite_pose_values: true
   request_id_from_stamp: sec * 1000000000 + nanosec
   zero_stamp_fallback: bridge_sequence_counter
-  orientation_mode_source: /arm/orientation_lock
+  orientation_mode_source: /arm/ik/orientation_lock
   new_target_effect: supersede_previous_planning_and_trajectory
 purpose: Requests arm positioning through base-station MoveIt.
 ```
@@ -333,7 +333,7 @@ pose:
 ### MoveIt execution status
 
 ```yaml
-topic: /arm/moveit/status
+topic: /arm/ik/status
 type: telemetry_interfaces/msg/ArmMoveItStatus
 publisher: Base-station MoveIt bridge
 subscriber: GUI Arm MoveIt provider
@@ -344,7 +344,7 @@ contract:
     enum: [PLANNING, EXECUTING, SUCCEEDED, CANCELED, FAILED]
   message: {type: string}
 behavior:
-  request_id_source: /arm/target_pose.header.stamp
+  request_id_source: /arm/ik/target_pose.header.stamp
   gui_correlation: request_id_must_match_active_request
   message_default: ""
 purpose: Reports the progress and result of a MoveIt arm request.
@@ -361,10 +361,10 @@ message: ""
 ### Arm joint telemetry
 
 ```yaml
-topic: /arm/joint_states
+topic: /arm/telemetry/joint_states
 type: sensor_msgs/msg/JointState
-publisher: Rover Control
-subscriber: GUI and base-station MoveIt bridge
+publisher: arm_mock_driver or real arm driver
+subscriber: Rover Control and base-station MoveIt bridge
 contract:
   header:
     stamp: {sec: int32, nanosec: uint32}

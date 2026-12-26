@@ -56,7 +56,7 @@ def st(m):
     global state
     state=m; status_history.append((time.monotonic(),m.feedback_fresh,m.motor_status_safe,m.reason))
 def rx(m):rx_times[(m.id,int(m.data[0]))].append(time.monotonic())
-subs=[n.create_subscription(MotorStat1,'/motor_stat_1',s1,100),n.create_subscription(MotorStat2,'/motor_stat_2',s2,100),n.create_subscription(JointState,'/arm/joint_states',js,qos_profile_sensor_data),n.create_subscription(ArmControlStatus,'/arm/control/status',st,10),n.create_subscription(Frame,'/socketcan_bridge/tx',lambda m:tx.append((time.monotonic(),m)),1000),n.create_subscription(Frame,'/socketcan_bridge/rx',rx,1000)]
+subs=[n.create_subscription(MotorStat1,'/motor_stat_1',s1,100),n.create_subscription(MotorStat2,'/motor_stat_2',s2,100),n.create_subscription(JointState,'/arm/telemetry/joint_states',js,qos_profile_sensor_data),n.create_subscription(ArmControlStatus,'/arm/control/status',st,10),n.create_subscription(Frame,'/socketcan_bridge/tx',lambda m:tx.append((time.monotonic(),m)),1000),n.create_subscription(Frame,'/socketcan_bridge/rx',rx,1000)]
 estop=n.create_publisher(Bool,'/estop',10); direct=n.create_publisher(DirectDrive,'/arm/direct_drive',10)
 def spin(sec):
     end=time.monotonic()+sec

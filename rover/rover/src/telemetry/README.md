@@ -6,7 +6,7 @@ backends do not publish simulated subsystem telemetry.
 
 | Topic | Type | Source |
 | --- | --- | --- |
-| `/telemetry/arm/joint_states` | `sensor_msgs/msg/JointState` | Mock or real `/arm/joint_states` |
+| `/telemetry/arm/joint_states` | `sensor_msgs/msg/JointState` | Forwarded from mock or real `/arm/telemetry/joint_states` |
 | `/telemetry/arm/status` | `telemetry_interfaces/msg/ArmControlStatus` | Simulated status or real `/arm/control/status` |
 | `/telemetry/arm/motor_status` | `arm_interfaces/msg/MotorStat1` | Simulated data or real `/motor_stat_1` |
 | `/telemetry/arm/motor_detail` | `arm_interfaces/msg/MotorStat2` | Motor state and structured fault bits from the selected backend |

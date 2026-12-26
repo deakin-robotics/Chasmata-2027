@@ -35,10 +35,10 @@
 
 namespace
 {
-constexpr char TARGET_TOPIC[] = "/arm/target_pose";
-constexpr char ORIENTATION_LOCK_TOPIC[] = "/arm/orientation_lock";
-constexpr char STATUS_TOPIC[] = "/arm/moveit/status";
-constexpr char OWNERSHIP_TOPIC[] = "/arm/position/ownership";
+constexpr char TARGET_TOPIC[] = "/arm/ik/target_pose";
+constexpr char ORIENTATION_LOCK_TOPIC[] = "/arm/ik/orientation_lock";
+constexpr char STATUS_TOPIC[] = "/arm/ik/status";
+constexpr char OWNERSHIP_TOPIC[] = "/arm/ik/position_mode";
 constexpr char HEARTBEAT_TOPIC[] = "/basestation/heartbeat";
 constexpr char TRAJECTORY_ACTION[] = "/arm_controller/follow_joint_trajectory";
 constexpr char MOVEIT_PLANNING_ACTION[] = "/move_action";

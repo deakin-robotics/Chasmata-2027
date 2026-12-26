@@ -38,7 +38,7 @@ public:
     subscribe<telemetry_interfaces::msg::EcamAlerts>("/ecam/alerts", qos, ecam_);
     subscribe<sensor_msgs::msg::JointState>("/telemetry/arm/joint_states", 10, arm_joints_);
     subscribe<telemetry_interfaces::msg::ArmControlStatus>("/telemetry/arm/status", 10, arm_status_);
-    subscribe<telemetry_interfaces::msg::ArmMoveItStatus>("/arm/moveit/status", 10, arm_planner_);
+    subscribe<telemetry_interfaces::msg::ArmMoveItStatus>("/arm/ik/status", 10, arm_planner_);
     subscribe<std_msgs::msg::Bool>("/estop", 10, estop_);
     subscribe<sensor_msgs::msg::JointState>("/telemetry/arm/trajectory_commands", 10, arm_trajectory_);
     subscribe<sensor_msgs::msg::JointState>("/telemetry/drive/joint_states", 10, drive_joints_);

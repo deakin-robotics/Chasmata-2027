@@ -191,7 +191,7 @@ TEST(TelemetryBackends, MockCurrentsRespondToMovementAndArmHolding)
   rover::telemetry::drive::MockBackend drive(*node);
   rover::telemetry::arm::MockBackend arm(*node, [] { return std::string("MANUAL"); });
   auto drive_input = node->create_publisher<std_msgs::msg::Float64MultiArray>("/mock/drivetrain/wheel_commands", 10);
-  auto arm_input = node->create_publisher<sensor_msgs::msg::JointState>("/arm/joint_states", 10);
+  auto arm_input = node->create_publisher<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10);
   int wheel_current = -1; double arm_current = -1;
   double measured_speed = -1, commanded_speed = -1;
   auto wheel_speed_sub = node->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drive/joint_states", 10,

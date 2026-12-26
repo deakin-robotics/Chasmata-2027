@@ -89,7 +89,7 @@ RoverNode::RoverNode(std::unique_ptr<DriveBackend> drive_backend, const rclcpp::
 
   subscriptions_.push_back(create_subscription<sensor_msgs::msg::Joy>("/drive/joy", 10,
     [this](sensor_msgs::msg::Joy::SharedPtr message) { on_drive_joy(*message); }));
-  subscriptions_.push_back(create_subscription<sensor_msgs::msg::Joy>("/arm/joy", 10,
+  subscriptions_.push_back(create_subscription<sensor_msgs::msg::Joy>("/arm/control/joy", 10,
     [this](sensor_msgs::msg::Joy::SharedPtr message) { on_arm_joy(*message); }));
   subscriptions_.push_back(create_subscription<std_msgs::msg::String>("/fma/drive/request", 10,
     [this](std_msgs::msg::String::SharedPtr message) { request_mode("drive", message->data); }));

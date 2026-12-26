@@ -34,7 +34,7 @@ TEST(RealArmIntegration, ManualUsesDriverFeedbackAndStopsWhenInputExpires)
   auto estop = hw.node->create_publisher<std_msgs::msg::Bool>("/estop", 10);
   auto rearm = hw.node->create_client<std_srvs::srv::Trigger>("/arm/rearm");
   auto mode = hw.node->create_publisher<std_msgs::msg::String>("/fma/arm/request", 10);
-  auto joy = hw.node->create_publisher<sensor_msgs::msg::Joy>("/arm/joy", 10);
+  auto joy = hw.node->create_publisher<sensor_msgs::msg::Joy>("/arm/control/joy", 10);
   telemetry_interfaces::msg::FmaState fma;
   auto fma_sub = hw.node->create_subscription<telemetry_interfaces::msg::FmaState>("/fma/state",
     rclcpp::QoS(1).reliable().transient_local(), [&](const telemetry_interfaces::msg::FmaState & msg) { fma = msg; });

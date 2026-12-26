@@ -16,9 +16,9 @@ class RoverFailureTests(unittest.TestCase):
         rclpy.init()
         cls.node = Node("basestation_failure_test_client")
         cls.status = []
-        cls.node.create_subscription(ArmMoveItStatus, "/arm/moveit/status", lambda msg: cls.status.append(msg), 10)
+        cls.node.create_subscription(ArmMoveItStatus, "/arm/ik/status", lambda msg: cls.status.append(msg), 10)
         cls.behaviour = cls.node.create_publisher(String, "/test/trajectory_behaviour", 10)
-        cls.target = cls.node.create_publisher(PoseStamped, "/arm/target_pose", 10)
+        cls.target = cls.node.create_publisher(PoseStamped, "/arm/ik/target_pose", 10)
         cls.tf = Buffer()
         cls.listener = TransformListener(cls.tf, cls.node)
 

@@ -55,7 +55,7 @@ public:
         if (!value.name.empty() && value.name.size() == value.velocity.size() &&
             std::all_of(value.velocity.begin(), value.velocity.end(), [](double sample) { return std::isfinite(sample); })) last_drive_ = Clock::now();
       }));
-    subscriptions_.push_back(node.create_subscription<telemetry_interfaces::msg::ArmMoveItStatus>("/arm/moveit/status", 10,
+    subscriptions_.push_back(node.create_subscription<telemetry_interfaces::msg::ArmMoveItStatus>("/arm/ik/status", 10,
       [this](const telemetry_interfaces::msg::ArmMoveItStatus & status) {
         if (!arm_enabled_) return;
         if (status.state == "FAILED") alerts_.raise("ARM_POSITION_REQUEST_FAILED");

@@ -23,7 +23,7 @@ RealArmBackend::RealArmBackend(rclcpp::Node & node)
   lease_ = node.create_publisher<std_msgs::msg::UInt64>("/arm/control/lease", 10);
   status_sub_ = node.create_subscription<Status>("/arm/control/status", rclcpp::QoS(10).reliable(),
     [this](const Status & status) { on_status(status); });
-  lock_sub_ = node.create_subscription<std_msgs::msg::Bool>("/arm/orientation_lock", 10,
+  lock_sub_ = node.create_subscription<std_msgs::msg::Bool>("/arm/ik/orientation_lock", 10,
     [this](const std_msgs::msg::Bool & msg) { on_lock(msg.data); });
   handoff_ = node.create_client<Handoff>("/arm/control/handoff");
   controllers_ = node.create_client<List>("/controller_manager/list_controllers");
@@ -33,7 +33,7 @@ RealArmBackend::RealArmBackend(rclcpp::Node & node)
     std::bind(&RealArmBackend::on_goal, this, std::placeholders::_1, std::placeholders::_2),
     std::bind(&RealArmBackend::on_cancel, this, std::placeholders::_1),
     std::bind(&RealArmBackend::on_accepted, this, std::placeholders::_1));
-  orientation_publisher_ = node.create_publisher<std_msgs::msg::UInt8>("/arm/position/ownership", rclcpp::QoS(1).reliable().transient_local());
+  orientation_publisher_ = node.create_publisher<std_msgs::msg::UInt8>("/arm/ik/position_mode", rclcpp::QoS(1).reliable().transient_local());
   orientation_timer_ = node.create_wall_timer(100ms, [this] {
     std_msgs::msg::UInt8 msg;
     msg.data = valid_ && position_announced_ && active_mode_ == "POSITION" && transition_ == Transition::idle && confirmed() ? (active_lock_ ? 2 : 1) : 0;

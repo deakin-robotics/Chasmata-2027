@@ -27,8 +27,8 @@ def launch_stack(context):
             executable='robot_state_publisher',
             parameters=[{'robot_description': robot_description}],
             remappings=[
-                ('joint_states', '/arm/joint_states'),
-                ('/joint_states', '/arm/joint_states'),
+                ('joint_states', '/arm/telemetry/joint_states'),
+                ('/joint_states', '/arm/telemetry/joint_states'),
             ],
             output='screen',
         ),
@@ -37,8 +37,8 @@ def launch_stack(context):
             package='controller_manager',
             executable='ros2_control_node',
             remappings=[
-                ('joint_states', '/arm/joint_states'),
-                ('/joint_states', '/arm/joint_states'),
+                ('joint_states', '/arm/telemetry/joint_states'),
+                ('/joint_states', '/arm/telemetry/joint_states'),
             ],
             parameters=[
                 {'robot_description': robot_description},

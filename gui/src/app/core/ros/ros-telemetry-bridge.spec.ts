@@ -21,7 +21,7 @@ describe('RosTelemetryBridge', () => {
     const baseAvailable = signal(true);
     let callback: ((message: unknown) => void) | undefined;
     vi.spyOn(Topic.prototype, 'subscribe').mockImplementation(function (this: Topic, handler) {
-      if (this.name === '/arm/moveit/status') callback = handler as (message: unknown) => void;
+      if (this.name === '/arm/ik/status') callback = handler as (message: unknown) => void;
     });
     vi.spyOn(Topic.prototype, 'unsubscribe').mockImplementation(() => {});
     TestBed.configureTestingModule({ providers: [

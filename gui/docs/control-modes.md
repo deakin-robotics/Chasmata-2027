@@ -11,7 +11,7 @@ names are similar, but they answer different questions.
 | `src/app/core/control/control-mode-coordinator.ts` | Coordinates mode selections, local mode services, and ROS connection state. It sends mode requests to ROS; rover telemetry remains authoritative for FMA state. |
 | `src/app/core/control/drive/drive-control-mode.ts` | Driver control interpretation: `MANUAL` or `VELOCITY`.                                                                                                          |
 | `src/app/core/control/arm/arm-control-mode.ts`     | Owns Arm interpretation mode, the shared Arm input session, and routing to the selected handler.                                                                |
-| `src/app/core/control/arm/arm-manual-control.ts`   | Handles the Manual Arm gamepad mapping and publishes the existing `/arm/joy` command.                                                                           |
+| `src/app/core/control/arm/arm-manual-control.ts`   | Handles the Manual Arm gamepad mapping and publishes the existing `/arm/control/joy` command.                                                                           |
 | `src/app/core/control/arm/arm-position-control.ts` | Handles the MoveIt2 Position Arm mapping, updates the J4-pivot target through `ArmIkCoordinator`, and sends UNLOCKED wrist input.                              |
 
 In short:
@@ -25,7 +25,7 @@ In short:
 
 In MoveIt2 Position mode, D-pad X/Y moves the `j4_pivot_link` target in the
 visible TOP/SIDE plane. The left joystick controls wrist yaw/pitch and LT/RT
-control wrist roll through `/arm/joy` while UNLOCKED. In LOCKED mode joystick
+control wrist roll through `/arm/control/joy` while UNLOCKED. In LOCKED mode joystick
 and trigger wrist input is ignored; MoveIt2 owns all six joints and preserves
 the EE orientation captured from rover telemetry when LOCKED was entered. To
 change orientation, unlock, adjust the wrist, and lock again. Digital buttons,
@@ -95,7 +95,7 @@ local Driver and Arm selections are preserved across Rover disconnects.
 The two-step **Clear Faults** action calls the Rover `/arm/rearm` Trigger
 service and displays its response. Recovery does not select an arm mode or
 resume a previous command; the operator can request the current mode again.
-The old button-10 fault-clear command is not sent on `/arm/joy`.
+The old button-10 fault-clear command is not sent on `/arm/control/joy`.
 
 ## Gamepad Joy contract
 
@@ -106,7 +106,7 @@ Joy message is published, the GUI puts those values into `axes[]` and keeps
 | Topic | LT axis | RT axis | Trigger range |
 | --- | ---: | ---: | --- |
 | `/drive/joy` | `axes[4]` | `axes[5]` | `0..1` |
-| `/arm/joy` | `axes[8]` | `axes[9]` | `0..1` |
+| `/arm/control/joy` | `axes[8]` | `axes[9]` | `0..1` |
 
 The corresponding trigger positions in `buttons[]` remain reserved as `0` so
 the existing digital button indexes do not shift. Rover-side consumers must

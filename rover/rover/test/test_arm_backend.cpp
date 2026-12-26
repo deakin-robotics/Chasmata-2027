@@ -29,12 +29,12 @@ TEST_F(ArmBackendSelection, MockSelectionCreatesSimulatorEndpoints)
   options.parameter_overrides({rclcpp::Parameter("arm_backend", "mock")});
   auto node = rover::make_rover_node(options);
   auto driver = std::make_shared<arm_mock_driver::ArmMockDriver>();
-  EXPECT_EQ(driver->count_subscribers("/arm/joint_commands"), 1u);
+  EXPECT_EQ(driver->count_subscribers("/arm/driver/joint_commands"), 1u);
   auto client = std::make_shared<rclcpp::Node>("mock_backend_test_client");
   auto action = rclcpp_action::create_client<control_msgs::action::FollowJointTrajectory>(client,
     "/arm_controller/follow_joint_trajectory");
   EXPECT_TRUE(action->wait_for_action_server(2s));
-  EXPECT_EQ(client->count_publishers("/arm/joint_states"), 1u);
+  EXPECT_EQ(client->count_publishers("/arm/telemetry/joint_states"), 1u);
 }
 
 TEST_F(ArmBackendSelection, InvalidSelectionFails)
@@ -71,7 +71,7 @@ TEST_F(ArmBackendSelection, DisabledRejectsModesWithoutArmEndpoints)
     ASSERT_TRUE(wait([&] { return latest.arm.rejected == mode; }));
     EXPECT_TRUE(latest.arm.confirmed.empty());
   }
-  EXPECT_EQ(client->count_publishers("/arm/joint_states"), 0u);
+  EXPECT_EQ(client->count_publishers("/arm/telemetry/joint_states"), 0u);
   EXPECT_EQ(client->count_publishers("/arm/direct_drive"), 0u);
   EXPECT_FALSE(action->action_server_is_ready());
   executor.remove_node(client); executor.remove_node(node);
@@ -149,7 +149,7 @@ TEST_F(ArmBackendSelection, RealBackendRejectsRequestsWithoutSimulatorEndpoints)
   }
   EXPECT_TRUE(rejected);
   EXPECT_TRUE(latest.arm.confirmed.empty());
-  EXPECT_EQ(client->count_publishers("/arm/joint_states"), 0u);
+  EXPECT_EQ(client->count_publishers("/arm/telemetry/joint_states"), 0u);
   EXPECT_TRUE(action->action_server_is_ready());
   EXPECT_EQ(client->count_publishers("/arm/direct_drive"), 1u);
   executor.remove_node(client); executor.remove_node(node);
@@ -165,7 +165,7 @@ TEST_F(ArmBackendSelection, ManualRequiresAcknowledgementsAndStopsStaleInput)
   auto node = rover::make_rover_node(options);
   auto driver = std::make_shared<rclcpp::Node>("fake_arm_driver");
   auto request = driver->create_publisher<std_msgs::msg::String>("/fma/arm/request", 10);
-  auto joy = driver->create_publisher<sensor_msgs::msg::Joy>("/arm/joy", 10);
+  auto joy = driver->create_publisher<sensor_msgs::msg::Joy>("/arm/control/joy", 10);
   auto status_pub = driver->create_publisher<Status>("/arm/control/status", 10);
   Status status;
   status.direct_ready = true;

@@ -24,13 +24,13 @@ class BaseStationRosTests(unittest.TestCase):
         cls.status = []
         cls.feedback = []
         cls.node.create_subscription(Empty, "/basestation/heartbeat", lambda msg: cls.heartbeats.append(time.monotonic()), 10)
-        cls.node.create_subscription(JointState, "/arm/joint_states", lambda msg: cls.joints.append(msg), 10)
-        cls.node.create_subscription(ArmMoveItStatus, "/arm/moveit/status", lambda msg: cls.status.append(msg), 10)
+        cls.node.create_subscription(JointState, "/arm/telemetry/joint_states", lambda msg: cls.joints.append(msg), 10)
+        cls.node.create_subscription(ArmMoveItStatus, "/arm/ik/status", lambda msg: cls.status.append(msg), 10)
         cls.node.create_subscription(FollowJointTrajectory.Impl.FeedbackMessage,
             "/arm_controller/follow_joint_trajectory/_action/feedback", lambda msg: cls.feedback.append(msg.feedback), 10)
-        cls.target = cls.node.create_publisher(PoseStamped, "/arm/target_pose", 10)
-        cls.lock = cls.node.create_publisher(Bool, "/arm/orientation_lock", 10)
-        cls.joint_command = cls.node.create_publisher(JointState, "/arm/joint_commands", 10)
+        cls.target = cls.node.create_publisher(PoseStamped, "/arm/ik/target_pose", 10)
+        cls.lock = cls.node.create_publisher(Bool, "/arm/ik/orientation_lock", 10)
+        cls.joint_command = cls.node.create_publisher(JointState, "/arm/driver/joint_commands", 10)
         cls.tf = Buffer()
         cls.listener = TransformListener(cls.tf, cls.node)
 

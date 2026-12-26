@@ -21,7 +21,7 @@ flowchart LR
       bridge[nobleo_socketcan_bridge<br/>upstream package]
       motors[Six arm motors<br/>CAN IDs 0x01 to 0x06]
       telemetry[/motor_stat_1<br/>/motor_stat_2]
-      states[/arm/joint_states]
+      states[/arm/telemetry/joint_states]
       status[/arm/control/status]
       cm --> trajectory
       trajectory -->|position commands| hw
@@ -101,7 +101,7 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](real/driver
 | `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Physically confirm calibrated encoder turn after feedback loss |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Control gated trajectory action in radians |
 | `/arm_real_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Internal driver trajectory controller |
-| `/arm/joint_states` | `sensor_msgs/msg/JointState` | Measured position (rad) and velocity (rad/s) |
+| `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Measured position (rad) and velocity (rad/s) |
 | `/motor_stat_1`, `/motor_stat_2` | `arm_interfaces` messages | Motor encoder and controller telemetry |
 | `/arm/control/status` | `telemetry_interfaces/msg/ArmControlStatus` | Driver readiness, feedback freshness and inhibit reason |
 | `/socketcan_bridge/tx`, `/socketcan_bridge/rx` | `can_msgs/msg/Frame` | CAN transport to and from the bridge |

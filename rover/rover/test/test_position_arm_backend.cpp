@@ -32,8 +32,8 @@ TEST(PositionArmBackend, HandoffsGateGoalsAndPreserveWristOwnership)
   auto rover = rover::make_rover_node(options);
   auto driver = std::make_shared<rclcpp::Node>("position_fake_driver");
   auto request = driver->create_publisher<std_msgs::msg::String>("/fma/arm/request", 10);
-  auto joy = driver->create_publisher<sensor_msgs::msg::Joy>("/arm/joy", 10);
-  auto lock = driver->create_publisher<std_msgs::msg::Bool>("/arm/orientation_lock", 10);
+  auto joy = driver->create_publisher<sensor_msgs::msg::Joy>("/arm/control/joy", 10);
+  auto lock = driver->create_publisher<std_msgs::msg::Bool>("/arm/ik/orientation_lock", 10);
   auto publisher = driver->create_publisher<Status>("/arm/control/status", 10);
   Status status;
   status.hardware_active = status.estop_clear = status.feedback_fresh = status.motor_status_safe = true;
@@ -85,7 +85,7 @@ TEST(PositionArmBackend, HandoffsGateGoalsAndPreserveWristOwnership)
         if (acknowledge_direct && status.joint_can_ids[i] == msg.id) status.direct_request_ids[i] = msg.request_id;
     });
   uint8_t ownership = 0;
-  auto ownership_sub = driver->create_subscription<std_msgs::msg::UInt8>("/arm/position/ownership", 10,
+  auto ownership_sub = driver->create_subscription<std_msgs::msg::UInt8>("/arm/ik/position_mode", 10,
     [&](const std_msgs::msg::UInt8 & msg) { ownership = msg.data; });
   telemetry_interfaces::msg::FmaState fma;
   auto fma_sub = driver->create_subscription<telemetry_interfaces::msg::FmaState>("/fma/state", rclcpp::QoS(1).reliable().transient_local(),

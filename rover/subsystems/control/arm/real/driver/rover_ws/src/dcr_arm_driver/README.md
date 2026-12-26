@@ -37,7 +37,7 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 | `/arm/control/handoff` | `dcr_arm_driver/srv/ArmHandoff` | Verified, tokened joint ownership handoff |
 | `/arm/control/trajectory_gate` | `dcr_arm_driver/srv/ArmTrajectoryGate` | Enable a newly accepted trajectory by goal UUID or inhibit it |
 | `/arm/control/lease` | `std_msgs/msg/UInt64` | Refresh the current ownership token |
-| `/arm/joint_states` | `sensor_msgs/msg/JointState` | Position in radians, speed in rad/s |
+| `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Position in radians, speed in rad/s |
 | `/arm/control/status` | `telemetry_interfaces/msg/ArmControlStatus` | Readiness, configured joint IDs and speed limits, and accepted direct-command request IDs |
 | `/motor_stat_1`, `/motor_stat_2` | `arm_interfaces` telemetry | Per-motor encoder and controller status |
 
@@ -219,7 +219,7 @@ This starts the robot-state publisher, controller manager, joint-state broadcast
 ros2 control list_controllers
 ros2 topic echo /arm/control/status
 # Use separate terminals for continuous telemetry:
-ros2 topic echo /arm/joint_states
+ros2 topic echo /arm/telemetry/joint_states
 ros2 topic echo /motor_stat_1
 ros2 topic echo /motor_stat_2
 ```

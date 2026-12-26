@@ -16,7 +16,7 @@ TEST(FaultMonitor, PublishesAndClearsOnlyTheAffectedFaults)
   rover::telemetry::FaultMonitor monitor(*node, true, true, false, true, true);
   auto drive = node->create_publisher<std_msgs::msg::Int32MultiArray>("/telemetry/drive/fault_raw", rclcpp::QoS(4).reliable().transient_local());
   auto arm = node->create_publisher<arm_interfaces::msg::MotorStat2>("/telemetry/arm/motor_detail", 10);
-  auto planner = node->create_publisher<telemetry_interfaces::msg::ArmMoveItStatus>("/arm/moveit/status", 10);
+  auto planner = node->create_publisher<telemetry_interfaces::msg::ArmMoveItStatus>("/arm/ik/status", 10);
   auto communication = node->create_publisher<std_msgs::msg::Bool>("/drivetrain/communication_fault", rclcpp::QoS(1).reliable().transient_local());
   auto safety = node->create_publisher<std_msgs::msg::Bool>("/drivetrain/safety_fault", rclcpp::QoS(1).reliable().transient_local());
   auto estop = node->create_publisher<std_msgs::msg::Bool>("/estop", 10);

@@ -76,7 +76,7 @@ export class RosTelemetryBridge {
   private readonly plannerEffect = effect((onCleanup) => {
     const client = this.baseStation.client();
     if (!client || !this.heartbeatMonitor.baseStationAvailable()) { this.armTelemetry.clearPlanner(); return; }
-    const topic = new Topic({ ros: client, name: '/arm/moveit/status', messageType: 'telemetry_interfaces/msg/ArmMoveItStatus' });
+    const topic = new Topic({ ros: client, name: '/arm/ik/status', messageType: 'telemetry_interfaces/msg/ArmMoveItStatus' });
     this.plannerTopic = topic;
     topic.subscribe((message) => {
       if (this.baseStation.client() !== client || this.plannerTopic !== topic || !this.heartbeatMonitor.baseStationAvailable()) return;

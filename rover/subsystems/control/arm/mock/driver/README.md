@@ -1,6 +1,6 @@
 # Mock arm driver
 
-`arm_mock_driver` is the simulated actuator side of Rover's arm contract. It accepts joint setpoints on `/arm/joint_commands`, applies the arm's configured position limits, and reports the simulated actuator position on `/arm/joint_states`.
+`arm_mock_driver` is the simulated actuator side of Rover's arm contract. It accepts joint setpoints on `/arm/driver/joint_commands`, applies the arm's configured position limits, and reports the simulated actuator position on `/arm/telemetry/joint_states`.
 
 Rover Control owns mode handling, joystick mapping, FMA, trajectory actions, and operator-facing arm behavior. The mock driver does not interpret joystick input or mode state. `rover.launch.xml` starts it when `arm_backend` is `mock`.
 

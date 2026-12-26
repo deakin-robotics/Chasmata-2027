@@ -46,9 +46,9 @@ protected:
     rover_ = make_rover();
     arm_driver_ = std::make_shared<arm_mock_driver::ArmMockDriver>();
     client_ = std::make_shared<rclcpp::Node>("rover_integration_client");
-    command_publisher_ = client_->create_publisher<sensor_msgs::msg::JointState>("/arm/joint_commands", 10);
-    joy_publisher_ = client_->create_publisher<sensor_msgs::msg::Joy>("/arm/joy", 10);
-    lock_publisher_ = client_->create_publisher<std_msgs::msg::Bool>("/arm/orientation_lock", 10);
+    command_publisher_ = client_->create_publisher<sensor_msgs::msg::JointState>("/arm/driver/joint_commands", 10);
+    joy_publisher_ = client_->create_publisher<sensor_msgs::msg::Joy>("/arm/control/joy", 10);
+    lock_publisher_ = client_->create_publisher<std_msgs::msg::Bool>("/arm/ik/orientation_lock", 10);
     arm_mode_publisher_ = client_->create_publisher<std_msgs::msg::String>("/fma/arm/request", 10);
     drive_mode_publisher_ = client_->create_publisher<std_msgs::msg::String>("/fma/drive/request", 10);
     drive_joy_publisher_ = client_->create_publisher<sensor_msgs::msg::Joy>("/drive/joy", 10);
@@ -56,7 +56,7 @@ protected:
       rclcpp::QoS(1).reliable().transient_local(), [this](telemetry_interfaces::msg::FmaState::SharedPtr message) {
         fma_.push_back(*message);
       });
-    joint_subscription_ = client_->create_subscription<sensor_msgs::msg::JointState>("/arm/joint_states", 10,
+    joint_subscription_ = client_->create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10,
       [this](sensor_msgs::msg::JointState::SharedPtr message) { joints_.push_back(*message); });
     heartbeat_subscription_ = client_->create_subscription<std_msgs::msg::Empty>("/rover/heartbeat", 10,
       [this](std_msgs::msg::Empty::SharedPtr) { ++heartbeats_; });
