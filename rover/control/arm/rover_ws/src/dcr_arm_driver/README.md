@@ -145,7 +145,7 @@ ros2 launch dcr_arm_driver arm_control.launch.py \
   controllers:=/tmp/arm-bench/controllers.yaml
 ```
 
-This starts the robot-state publisher, controller manager, joint-state broadcaster and trajectory controller. Transport and the E-stop authority run separately. Inspect:
+This starts the robot-state publisher, controller manager, joint-state broadcaster and trajectory controller. Transport runs separately. For an isolated bench test, append `bench_test:=true` to the launch command to start simulated E-stop clear and basestation heartbeat publishers at 10 Hz. Use a separate ROS domain with no other E-stop authority when using the simulated publishers. The launch stops both publishers on shutdown. Inspect:
 
 ```bash
 ros2 control list_controllers
@@ -162,7 +162,7 @@ Confirm the CAN ID, measured position, stationary velocity and absence of motor 
 
 For physical testing, connect a live authority that publishes the **actual** stop state continuously on `/estop`, at least 10 Hz. Use exactly one publisher. A command-line publisher of `false` cannot sense an external stop button and must not substitute for that authority.
 
-For an isolated mock test only, simulate the authority in its own terminal:
+For an isolated mock test, use `bench_test:=true` as above. To simulate only the E-stop authority from a separate terminal, leave bench mode off and run:
 
 ```bash
 ros2 topic pub --rate 10 /estop std_msgs/msg/Bool '{data: false}'

@@ -2,7 +2,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -66,5 +67,21 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('urdf', default_value=os.path.join(share, 'urdf', 'robot_arm.urdf')),
         DeclareLaunchArgument('controllers', default_value=os.path.join(share, 'config', 'arm_controllers.yaml')),
+        DeclareLaunchArgument(
+            'bench_test', default_value='false', choices=['true', 'false'],
+            description='Publish simulated E-stop clear and heartbeat for an isolated bench test.',
+        ),
+        ExecuteProcess(
+            cmd=['ros2', 'topic', 'pub', '--rate', '10',
+                 '/estop', 'std_msgs/msg/Bool', '{data: false}'],
+            condition=IfCondition(LaunchConfiguration('bench_test')),
+            output='screen',
+        ),
+        ExecuteProcess(
+            cmd=['ros2', 'topic', 'pub', '--rate', '10',
+                 '/basestation/heartbeat', 'std_msgs/msg/Empty', '{}'],
+            condition=IfCondition(LaunchConfiguration('bench_test')),
+            output='screen',
+        ),
         OpaqueFunction(function=launch_stack),
     ])
