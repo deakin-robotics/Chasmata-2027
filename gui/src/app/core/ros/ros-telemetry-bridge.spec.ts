@@ -161,7 +161,7 @@ describe('RosTelemetryBridge', () => {
     roverFma.callback(fmaMessage(DriveMode.Velocity));
     expect(getDriveMode(fmaState)).toBe(DriveMode.Velocity);
     expect(fmaState.hasFmaTelemetry()).toBe(true);
-    expect(subscriptions).toHaveLength(14);
+    expect(subscriptions).toHaveLength(9);
     expect(subscriptions.every(({ topic }) => topic.ros === roverClient)).toBe(true);
 
     const recovery = subscriptions.find(({ topic }) => topic.name === '/telemetry/recovery_snapshot')!;
@@ -189,8 +189,13 @@ describe('RosTelemetryBridge', () => {
     recovery.callback({ drive_joint_valid: true, drive_joints: { name: ['front_left_wheel_joint'], velocity: [2.5] } });
     expect(driveTelemetry.wheelVelocities()?.['front_left_wheel_joint']).toBe(2.5);
     TestBed.inject(DriveViewService).active.set(true);
-    const liveDrive = subscriptions.find(({ topic }) => topic.name === '/telemetry/drivetrain/live/joint_states')!;
-    liveDrive.callback({ name: ['front_left_wheel_joint'], velocity: [5] });
+    const liveDrive = subscriptions.find(({ topic }) => topic.name === '/drivetrain/telemetry/gui')!;
+    liveDrive.callback({
+      wheel_states_valid: true,
+      wheel_states: { name: ['front_left_wheel_joint'], velocity: [5] },
+      wheel_states_age_ms: 0,
+      wheels: [],
+    });
     recovery.callback({ drive_joint_valid: true, drive_joints: { name: ['front_left_wheel_joint'], velocity: [3] } });
     expect(driveTelemetry.wheelVelocities()?.['front_left_wheel_joint']).toBe(5);
     recovery.callback({ drive_joint_valid: true, drive_joint_age_ms: 1000, drive_joints: { name: ['front_left_wheel_joint'], velocity: [1] } });

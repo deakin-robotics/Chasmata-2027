@@ -34,6 +34,7 @@
 #include "rover/rover_node.hpp"
 #include "../telemetry/telemetry_backend.hpp"
 #include "../telemetry/drive/live_demand.hpp"
+#include "../telemetry/drive/aggregate_streams.hpp"
 #include "../telemetry/recovery_snapshot.hpp"
 #include "../telemetry/fault_monitor.hpp"
 
@@ -61,9 +62,10 @@ private:
 
   std::unique_ptr<DriveBackend> drive_backend_;
   std::unique_ptr<ArmBackend> arm_backend_;
-  std::unique_ptr<telemetry::Backend> arm_telemetry_, drive_telemetry_;
+  std::unique_ptr<telemetry::Backend> arm_telemetry_;
   std::unique_ptr<telemetry::RecoverySnapshot> recovery_snapshot_;
   std::unique_ptr<telemetry::drive::LiveDemand> drive_live_demand_;
+  std::unique_ptr<telemetry::drive::AggregateStreams> drive_aggregate_streams_;
   std::unique_ptr<telemetry::FaultMonitor> fault_monitor_;
   double ack_delay_{0.15};
   std::string drive_mode_, arm_mode_, law_{"NORMAL"}, override_state_{"INACTIVE"}, gimbal_priority_;

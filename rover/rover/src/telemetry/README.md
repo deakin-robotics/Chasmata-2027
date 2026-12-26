@@ -12,13 +12,8 @@ backends do not publish simulated subsystem telemetry.
 | `/telemetry/arm/motor_detail` | `arm_interfaces/msg/MotorStat2` | Motor state and structured fault bits from the selected backend |
 | `/telemetry/arm/commands` | `dcr_arm_driver/msg/DirectDrive` | Simulated Manual commands or real direct-drive commands |
 | `/telemetry/arm/trajectory_commands` | `sensor_msgs/msg/JointState` | Desired positions from mock or real trajectory feedback |
-| `/telemetry/drivetrain/joint_states` | `sensor_msgs/msg/JointState` | Simulated wheels or `/drivetrain/telemetry/validated_joint_states` |
-| `/telemetry/drivetrain/commands` | `sensor_msgs/msg/JointState` | Simulated commands or the active controller command stream |
-| `/telemetry/drivetrain/odometry` | `nav_msgs/msg/Odometry` | Simulated longitudinal odometry or the drivetrain controller's odometry |
-| `/telemetry/drivetrain/linear_command` | `geometry_msgs/msg/TwistStamped` | Simulated or commanded linear speed |
-| `/telemetry/drivetrain/temperature_raw` | `std_msgs/msg/Int32MultiArray` | Wheel index and raw temperature register, or `-1` on a failed read |
-| `/telemetry/drivetrain/current_raw` | `std_msgs/msg/Int32MultiArray` | Wheel index and raw current register, or `-1` on a failed read |
-| `/telemetry/drivetrain/fault_raw` | `std_msgs/msg/Int32MultiArray` | Wheel index and reported drive fault code |
+| `/drivetrain/telemetry/rover` | `rover_drivetrain_interfaces/msg/DrivetrainTelemetry` | 1 Hz monitoring and immediate fault/safety updates |
+| `/drivetrain/telemetry/gui` | `rover_drivetrain_interfaces/msg/DrivetrainTelemetry` | Live aggregate while DRIVE is displayed, up to 10 Hz |
 | `/telemetry/recovery_snapshot` | `telemetry_interfaces/msg/RecoverySnapshot` | Fresh current data and explicit unavailable fields, once per second |
 
 Rover Control interprets Manual and Velocity inputs using the same mapping for
@@ -55,9 +50,10 @@ simulated fault. These inputs exist only in the mock telemetry backends.
 
 DRIVE viewers publish `/telemetry/drivetrain/demand` with a unique client ID and
 refresh it every second. The Rover expires missing clients after three seconds
-and publishes `/drivetrain/driver/telemetry_live` while any viewer remains. Internal
-telemetry continues to serve the snapshot and ECAM. The `/telemetry/drivetrain/live/*`
-topics relay fresh samples at no more than 10 Hz per field while requested.
+and publishes `/drivetrain/driver/telemetry_live` while any viewer remains. The
+active driver uses this state for optional polling in its existing bus scheduler.
+Rover publishes the two aggregate streams, and GUI subscribes directly to the GUI
+stream. Neither telemetry stream accepts commands.
 Optional current and temperature polling uses a slower baseline without a viewer.
 The 10 Hz ceiling is not a guarantee; control, stop and fault traffic retain
 priority and the existing speed/fault polling remains independent of the page.

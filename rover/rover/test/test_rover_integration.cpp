@@ -128,7 +128,7 @@ protected:
 // The default drive backend retains pending, delayed confirmation, and rejection behavior.
 TEST_F(RoverIntegrationTest, MockSubsystemFaultsRaiseAndClearEcam)
 {
-  auto drive = client_->create_publisher<std_msgs::msg::Int32MultiArray>("/telemetry/drivetrain/fault_raw",
+  auto drive = client_->create_publisher<std_msgs::msg::Int32MultiArray>("/drivetrain/telemetry/fault_raw",
     rclcpp::QoS(4).reliable().transient_local());
   auto arm = client_->create_publisher<std_msgs::msg::Int32MultiArray>("/mock/arm/fault", 10);
   std::vector<std::string> codes;

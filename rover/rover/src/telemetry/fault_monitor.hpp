@@ -19,6 +19,7 @@
 #include <std_msgs/msg/int32_multi_array.hpp>
 #include <telemetry_interfaces/msg/arm_control_status.hpp>
 #include <telemetry_interfaces/msg/arm_move_it_status.hpp>
+#include <rover_drivetrain_interfaces/msg/drivetrain_telemetry.hpp>
 
 namespace rover::telemetry
 {
@@ -50,10 +51,11 @@ public:
         if (!value.name.empty() && value.name.size() == value.position.size() &&
             std::all_of(value.position.begin(), value.position.end(), [](double sample) { return std::isfinite(sample); })) last_arm_ = Clock::now();
       }));
-    subscriptions_.push_back(node.create_subscription<sensor_msgs::msg::JointState>("/telemetry/drivetrain/joint_states", 10,
-      [this](const sensor_msgs::msg::JointState & value) {
-        if (!value.name.empty() && value.name.size() == value.velocity.size() &&
-            std::all_of(value.velocity.begin(), value.velocity.end(), [](double sample) { return std::isfinite(sample); })) last_drive_ = Clock::now();
+    subscriptions_.push_back(node.create_subscription<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/rover", 10,
+      [this](const rover_drivetrain_interfaces::msg::DrivetrainTelemetry & value) {
+        if (value.wheel_states_valid && !value.wheel_states.name.empty() &&
+            value.wheel_states.name.size() == value.wheel_states.velocity.size() &&
+            std::all_of(value.wheel_states.velocity.begin(), value.wheel_states.velocity.end(), [](double sample) { return std::isfinite(sample); })) last_drive_ = Clock::now();
       }));
     subscriptions_.push_back(node.create_subscription<telemetry_interfaces::msg::ArmMoveItStatus>("/arm/ik/status", 10,
       [this](const telemetry_interfaces::msg::ArmMoveItStatus & status) {

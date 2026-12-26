@@ -22,8 +22,11 @@ tool write to a drive outside `ros2_control`.
 
   Every zero default means "unknown" or "not attempted". An unfilled field can never
   read as success.
-- `DrivetrainTelemetry.msg`: a timestamped list of `WheelTelemetry`, plus
-  `hardware_active`. It lists only wheels the publisher has real information about.
+- `DrivetrainTelemetry.msg`: a shared aggregate snapshot containing wheel
+  feedback, commands, odometry, safety state, and field validity and ages.
+  `/drivetrain/telemetry/rover` provides 1 Hz monitoring and immediate fault or
+  safety updates. `/drivetrain/telemetry/gui` provides live data while DRIVE is
+  displayed, up to 10 Hz subject to bus load. Neither topic accepts commands.
 
 ## Service
 
@@ -35,9 +38,6 @@ tool write to a drive outside `ros2_control`.
   the target slave ID (1–4). All drives share one USB-to-RS485 adapter; `WheelTelemetry.bus` uses
   the same `drivetrain` value. The old `left`/`right` bus names are no longer valid.
 
-## Still to agree
-
-Topic name, publish rate and which node publishes in production need sign-off from
-the GUI team and Forrest. Today the only publisher is the
-diagnostics node, which reports its own read-only probe results; the hardware plugin
-cannot be configured yet, so it publishes nothing.
+The production aggregate topics are separate from the opt-in diagnostics node's
+private probe output. Wheel position remains invalid until a verified source is
+available; no value is inferred from speed.

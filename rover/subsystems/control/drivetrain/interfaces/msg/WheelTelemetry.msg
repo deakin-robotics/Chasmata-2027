@@ -32,24 +32,35 @@ uint8 address                  # Modbus slave ID, 1..4
 
 # --- Commanded: what ros2_control asked for. Logged here, never sent from here.
 bool commanded_valid           # false: no command known; ignore the fields below
+uint32 commanded_age_ms
 float64 commanded_speed_rad_s  # meaningless unless commanded_valid; publishers set NaN
 uint8 commanded_direction      # DIRECTION_*
 bool commanded_raw_valid       # false until speed scaling is verified
+uint32 commanded_raw_age_ms
 uint16 commanded_raw_speed     # raw value written to the drive's speed register
 
 # --- Measured: read back from the drive. ------------------------------------
+bool measured_position_valid   # false: no verified wheel position source; do not infer position
+uint32 measured_position_age_ms
+float64 measured_position_rad
 bool measured_speed_valid      # false until register and scaling are verified
+uint32 measured_speed_age_ms
 float64 measured_speed_rad_s   # meaningless unless measured_speed_valid; publishers set NaN
 uint8 measured_direction       # DIRECTION_*; UNKNOWN unless measured
 bool measured_raw_speed_valid  # true only when the raw read below was acknowledged
+uint32 measured_raw_speed_age_ms
 uint16 measured_raw_speed      # raw actual-speed register (0x005F, manual-cited, bench check pending)
 bool raw_fault_valid           # true only when a fault read (0x0076) was acknowledged
+uint32 raw_fault_age_ms
 uint16 raw_fault
 bool raw_temperature_valid     # raw register counts, not SI units
+uint32 raw_temperature_age_ms
 uint16 raw_temperature
 bool raw_current_valid
+uint32 raw_current_age_ms
 uint16 raw_current
 bool raw_voltage_valid
+uint32 raw_voltage_age_ms
 uint16 raw_voltage
 
 # --- Communication: what actually happened on the wire. --------------------

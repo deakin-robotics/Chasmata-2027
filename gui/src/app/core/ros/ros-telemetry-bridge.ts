@@ -60,11 +60,6 @@ export class RosTelemetryBridge {
   private roverFmaTopic: Topic | null = null;
   private jointStateTopic: Topic | null = null;
   private driveTelemetryTopic: Topic | null = null;
-  private driveCommandTopic: Topic | null = null;
-  private driveTemperatureTopic: Topic | null = null;
-  private driveCurrentTopic: Topic | null = null;
-  private driveOdometryTopic: Topic | null = null;
-  private driveLinearCommandTopic: Topic | null = null;
   private armStatusTopic: Topic | null = null;
   private armMotorTopic: Topic | null = null;
   private armMotorDetailTopic: Topic | null = null;
@@ -110,8 +105,8 @@ export class RosTelemetryBridge {
     });
     const driveTelemetryTopic = new Topic({
       ros: client,
-      name: '/telemetry/drivetrain/live/joint_states',
-      messageType: JOINT_STATE_MESSAGE_TYPE,
+      name: '/drivetrain/telemetry/gui',
+      messageType: 'rover_drivetrain_interfaces/msg/DrivetrainTelemetry',
     });
     const armStatusTopic = new Topic({
       ros: client,
@@ -189,52 +184,28 @@ export class RosTelemetryBridge {
     driveTelemetryTopic.subscribe((message) => {
       if (!this.driveView.active()) return;
       if (this.rosConnection.client() !== client || this.driveTelemetryTopic !== driveTelemetryTopic || !this.heartbeatMonitor.roverAvailable()) return;
-      markDriveLive('drive_joints');
-      const state = message as JointStateMessage;
-      this.driveTelemetry.setJointState(state.name, state.velocity);
-    });
-    const driveCommandTopic = new Topic({ ros: client, name: '/telemetry/drivetrain/live/commands', messageType: JOINT_STATE_MESSAGE_TYPE });
-    this.driveCommandTopic = driveCommandTopic;
-    driveCommandTopic.subscribe((message) => {
-      if (!this.driveView.active()) return;
-      if (this.rosConnection.client() !== client || this.driveCommandTopic !== driveCommandTopic || !this.heartbeatMonitor.roverAvailable()) return;
-      markDriveLive('drive_commands');
-      const command = message as JointStateMessage;
-      this.driveTelemetry.setCommands(command.name, command.velocity);
-    });
-    const driveTemperatureTopic = new Topic({ ros: client, name: '/telemetry/drivetrain/live/temperature_raw', messageType: 'std_msgs/msg/Int32MultiArray' });
-    this.driveTemperatureTopic = driveTemperatureTopic;
-    driveTemperatureTopic.subscribe((message) => {
-      if (!this.driveView.active()) return;
-      if (this.rosConnection.client() !== client || this.driveTemperatureTopic !== driveTemperatureTopic || !this.heartbeatMonitor.roverAvailable()) return;
-      const data = (message as { data?: unknown }).data;
-      if (Array.isArray(data) && typeof data[0] === 'number') markDriveLive(`drive_temperature:${data[0]}`);
-      this.driveTelemetry.setTemperature(data);
-    });
-    const driveCurrentTopic = new Topic({ ros: client, name: '/telemetry/drivetrain/live/current_raw', messageType: 'std_msgs/msg/Int32MultiArray' });
-    this.driveCurrentTopic = driveCurrentTopic;
-    driveCurrentTopic.subscribe((message) => {
-      if (!this.driveView.active()) return;
-      if (this.rosConnection.client() !== client || this.driveCurrentTopic !== driveCurrentTopic || !this.heartbeatMonitor.roverAvailable()) return;
-      const data = (message as { data?: unknown }).data;
-      if (Array.isArray(data) && typeof data[0] === 'number') markDriveLive(`drive_current:${data[0]}`);
-      this.driveTelemetry.setCurrent(data);
-    });
-    const driveOdometryTopic = new Topic({ ros: client, name: '/telemetry/drivetrain/live/odometry', messageType: 'nav_msgs/msg/Odometry' });
-    this.driveOdometryTopic = driveOdometryTopic;
-    driveOdometryTopic.subscribe((message) => {
-      if (!this.driveView.active()) return;
-      if (this.rosConnection.client() !== client || this.driveOdometryTopic !== driveOdometryTopic || !this.heartbeatMonitor.roverAvailable()) return;
-      markDriveLive('drive_odometry');
-      this.driveTelemetry.setOdometry(message);
-    });
-    const driveLinearCommandTopic = new Topic({ ros: client, name: '/telemetry/drivetrain/live/linear_command', messageType: 'geometry_msgs/msg/TwistStamped' });
-    this.driveLinearCommandTopic = driveLinearCommandTopic;
-    driveLinearCommandTopic.subscribe((message) => {
-      if (!this.driveView.active()) return;
-      if (this.rosConnection.client() !== client || this.driveLinearCommandTopic !== driveLinearCommandTopic || !this.heartbeatMonitor.roverAvailable()) return;
-      markDriveLive('drive_linear_command');
-      this.driveTelemetry.setLinearCommand(message);
+      const aggregate = message as {
+        wheel_states?: JointStateMessage; wheel_states_valid?: boolean;
+        wheel_states_age_ms?: number;
+        commands?: JointStateMessage; commands_valid?: boolean;
+        commands_age_ms?: number;
+        odometry?: unknown; odometry_valid?: boolean;
+        odometry_age_ms?: number;
+        linear_command?: unknown; linear_command_valid?: boolean;
+        linear_command_age_ms?: number;
+        wheels?: Array<{ raw_temperature?: number; raw_temperature_valid?: boolean; raw_temperature_age_ms?: number; raw_current?: number; raw_current_valid?: boolean; raw_current_age_ms?: number }>;
+      };
+      this.driveTelemetry.clear();
+      if (aggregate.wheel_states_valid && aggregate.wheel_states) this.driveTelemetry.setJointState(aggregate.wheel_states.name, aggregate.wheel_states.velocity, aggregate.wheel_states_age_ms);
+      if (aggregate.commands_valid && aggregate.commands) this.driveTelemetry.setCommands(aggregate.commands.name, aggregate.commands.velocity, aggregate.commands_age_ms);
+      if (aggregate.odometry_valid) this.driveTelemetry.setOdometry(aggregate.odometry, aggregate.odometry_age_ms);
+      if (aggregate.linear_command_valid) this.driveTelemetry.setLinearCommand(aggregate.linear_command, aggregate.linear_command_age_ms);
+      aggregate.wheels?.forEach((wheel, index) => {
+        this.driveTelemetry.setTemperature([index, wheel.raw_temperature_valid ? wheel.raw_temperature : -1], wheel.raw_temperature_age_ms);
+        this.driveTelemetry.setCurrent([index, wheel.raw_current_valid ? wheel.raw_current : -1], wheel.raw_current_age_ms);
+        markDriveLive(`drive_temperature:${index}`); markDriveLive(`drive_current:${index}`);
+      });
+      markDriveLive('drive_joints'); markDriveLive('drive_commands'); markDriveLive('drive_odometry'); markDriveLive('drive_linear_command');
     });
     this.roverFmaTopic = fmaTopic;
     this.jointStateTopic = jointStateTopic;
@@ -266,11 +237,6 @@ export class RosTelemetryBridge {
       fmaTopic.unsubscribe();
       jointStateTopic.unsubscribe();
       driveTelemetryTopic.unsubscribe();
-      driveCommandTopic.unsubscribe();
-      driveTemperatureTopic.unsubscribe();
-      driveCurrentTopic.unsubscribe();
-      driveOdometryTopic.unsubscribe();
-      driveLinearCommandTopic.unsubscribe();
       armStatusTopic.unsubscribe();
       armMotorTopic.unsubscribe();
       armMotorDetailTopic.unsubscribe();
@@ -280,11 +246,6 @@ export class RosTelemetryBridge {
       if (this.roverFmaTopic === fmaTopic) this.roverFmaTopic = null;
       if (this.jointStateTopic === jointStateTopic) this.jointStateTopic = null;
       if (this.driveTelemetryTopic === driveTelemetryTopic) this.driveTelemetryTopic = null;
-      if (this.driveCommandTopic === driveCommandTopic) this.driveCommandTopic = null;
-      if (this.driveTemperatureTopic === driveTemperatureTopic) this.driveTemperatureTopic = null;
-      if (this.driveCurrentTopic === driveCurrentTopic) this.driveCurrentTopic = null;
-      if (this.driveOdometryTopic === driveOdometryTopic) this.driveOdometryTopic = null;
-      if (this.driveLinearCommandTopic === driveLinearCommandTopic) this.driveLinearCommandTopic = null;
       if (this.armStatusTopic === armStatusTopic) this.armStatusTopic = null;
       if (this.armMotorTopic === armMotorTopic) this.armMotorTopic = null;
       if (this.armMotorDetailTopic === armMotorDetailTopic) this.armMotorDetailTopic = null;
