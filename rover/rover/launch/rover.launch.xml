@@ -16,6 +16,9 @@
   </node>
   <node pkg="arm_mock_driver" exec="arm_mock_driver" name="arm_mock_driver" output="screen"
         if="$(eval &quot;'$(var arm_backend)' == 'mock'&quot;)"/>
+  <node pkg="rover_drivetrain_mock_driver" exec="rover_drivetrain_mock_driver"
+        name="rover_drivetrain_mock_driver" output="screen"
+        if="$(eval &quot;'$(var drive_backend)' == 'mock'&quot;)"/>
   <node pkg="ecam_alerts" exec="ecam_alert_aggregator" name="ecam_alert_aggregator_rover" output="screen">
     <param name="role" value="rover"/>
   </node>

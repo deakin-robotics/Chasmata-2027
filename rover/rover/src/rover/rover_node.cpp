@@ -68,8 +68,6 @@ RoverNode::RoverNode(std::unique_ptr<DriveBackend> drive_backend, const rclcpp::
   else if (arm_backend == "real") arm_telemetry_ = std::make_unique<telemetry::arm::RealBackend>(*this);
   const auto drive_telemetry_backend = get_parameter("drive_backend").as_string();
   if (drive_telemetry_backend == "mock") {
-    mock_drivetrain_ = std::make_unique<MockDrivetrain>(*this,
-      [this] { return !drive_mode_.empty() && drive_backend_->confirmed_mode_valid(); });
     drive_telemetry_ = std::make_unique<telemetry::drive::MockBackend>(*this);
   }
   else if (drive_telemetry_backend == "real") drive_telemetry_ = std::make_unique<telemetry::drive::RealBackend>(*this,

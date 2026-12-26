@@ -31,7 +31,7 @@ find_package(telemetry_interfaces REQUIRED)
 
 # ARM and DRIVE fault interpretation belongs with the subsystem sources.
 include_directories(
-  ${CMAKE_CURRENT_SOURCE_DIR}/../subsystems/control/drivetrain/rover_drivetrain_control/include
+  ${CMAKE_CURRENT_SOURCE_DIR}/../subsystems/control/drivetrain/real/driver/rover_drivetrain_control/include
   ${CMAKE_CURRENT_SOURCE_DIR}/../rover_drivetrain_control/include)
 
 add_library(rover_simulation SHARED src/arm/joint_simulator.cpp)

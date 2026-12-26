@@ -139,7 +139,7 @@ fr_id: 3
 rr_id: 4
 ```
 
-The virtual port uses the drivetrain driver's 38400/8N1 settings while the bridge handles the physical USB link at 500000 baud. The snippet above is only the communication portion of the configuration. The [drivetrain example configuration](../../rover/subsystems/control/drivetrain/rover_drivetrain_control/config/drivetrain_hardware.example.yaml) contains the other required fields.
+The virtual port uses the drivetrain driver's 38400/8N1 settings while the bridge handles the physical USB link at 500000 baud. The snippet above is only the communication portion of the configuration. The [drivetrain example configuration](../../rover/subsystems/control/drivetrain/real/driver/rover_drivetrain_control/config/drivetrain_hardware.example.yaml) contains the other required fields.
 
 **Current driver limitation:** `RoverHardwareInterface::on_configure()` opens the transport, then refuses configuration because verified controller initialization and velocity conversion are unimplemented. Separately, `Bld305sDriver::readFaultRaw()` returns `UNSUPPORTED` without a wire request. The simulator supports raw communication checks; it does not make the production drivetrain controller activate or pass its full health checks.
 

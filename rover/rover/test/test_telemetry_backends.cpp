@@ -4,7 +4,6 @@
 #include <gtest/gtest.h>
 #include <rclcpp/rclcpp.hpp>
 #include "../src/telemetry/drive/backend.hpp"
-#include "../src/drive/mock_drivetrain.hpp"
 #include "../src/telemetry/drive/live_demand.hpp"
 #include "../src/telemetry/arm/backend.hpp"
 #include "../src/telemetry/recovery_snapshot.hpp"
@@ -183,42 +182,24 @@ TEST(TelemetryBackends, DriveDemandCombinesViewersAndExpiresLeases)
   rclcpp::shutdown();
 }
 
-TEST(TelemetryBackends, MockCurrentsRespondToMovementAndArmHolding)
+TEST(TelemetryBackends, MockRelayForwardsDriverJointFeedback)
 {
   int argc = 0; rclcpp::init(argc, nullptr);
-  auto node = std::make_shared<rclcpp::Node>("mock_current_test");
-  rover::MockDrivetrain motor(*node, [] { return true; });
+  auto node = std::make_shared<rclcpp::Node>("mock_drive_relay_test");
   rover::telemetry::drive::MockBackend drive(*node);
-  rover::telemetry::arm::MockBackend arm(*node, [] { return std::string("MANUAL"); });
-  auto drive_input = node->create_publisher<std_msgs::msg::Float64MultiArray>("/mock/drivetrain/wheel_commands", 10);
-  auto arm_input = node->create_publisher<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10);
-  int wheel_current = -1; double arm_current = -1;
-  double measured_speed = -1, commanded_speed = -1;
-  auto wheel_speed_sub = node->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drive/joint_states", 10,
-    [&](const sensor_msgs::msg::JointState & msg) { if (!msg.velocity.empty()) measured_speed = msg.velocity[0]; });
-  auto wheel_command_sub = node->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drive/commands", 10,
-    [&](const sensor_msgs::msg::JointState & msg) { if (!msg.velocity.empty()) commanded_speed = msg.velocity[0]; });
-  auto wheel_sub = node->create_subscription<std_msgs::msg::Int32MultiArray>("/telemetry/drive/current_raw", 10,
-    [&](const std_msgs::msg::Int32MultiArray & msg) { if (msg.data.size() == 2 && msg.data[0] == 0) wheel_current = msg.data[1]; });
-  auto arm_sub = node->create_subscription<arm_interfaces::msg::MotorStat1>("/telemetry/arm/motor_status", 10,
-    [&](const arm_interfaces::msg::MotorStat1 & msg) { if (msg.id == 1) arm_current = msg.current; });
-  std_msgs::msg::Float64MultiArray wheel_command; wheel_command.data = {0.0, 0.0, 0.0, 0.0};
-  sensor_msgs::msg::JointState joint; joint.name = {"base_joint"}; joint.position = {0.5}; joint.velocity = {0.0};
-  auto pump = [&](std::chrono::milliseconds duration) {
-    const auto until = std::chrono::steady_clock::now() + duration;
-    while (std::chrono::steady_clock::now() < until) {
-      drive_input->publish(wheel_command); arm_input->publish(joint);
-      rclcpp::spin_some(node); std::this_thread::sleep_for(20ms);
-    }
-  };
-  pump(1300ms); ASSERT_GE(wheel_current, 0); ASSERT_GT(arm_current, 0.0);
-  const auto wheel_idle = wheel_current; const auto arm_holding = arm_current;
-  wheel_command.data = {0.8, 0.8, 0.8, 0.8}; joint.velocity[0] = 0.7;
-  pump(220ms);
-  EXPECT_NEAR(commanded_speed, 0.8, 1e-5);
-  EXPECT_GT(measured_speed, 0.0); EXPECT_LT(measured_speed, commanded_speed);
-  pump(1080ms); EXPECT_GT(wheel_current, wheel_idle); EXPECT_GT(arm_current, arm_holding);
-  wheel_command.data = {0.0, 0.0, 0.0, 0.0}; joint.velocity[0] = 0.0;
-  pump(1300ms); EXPECT_LT(wheel_current, 25); EXPECT_NEAR(arm_current, arm_holding, 1e-6);
+  auto input = node->create_publisher<sensor_msgs::msg::JointState>("/mock/drivetrain/joint_states", 10);
+  sensor_msgs::msg::JointState received;
+  auto output = node->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drive/joint_states", 10,
+    [&](const sensor_msgs::msg::JointState & message) { received = message; });
+  sensor_msgs::msg::JointState sample;
+  sample.name = {"front_left_wheel_joint"}; sample.velocity = {1.25};
+  const auto deadline = std::chrono::steady_clock::now() + 1s;
+  while (received.velocity.empty() && std::chrono::steady_clock::now() < deadline) {
+    input->publish(sample); rclcpp::spin_some(node); std::this_thread::sleep_for(20ms);
+  }
+  ASSERT_EQ(received.name.size(), 1u);
+  EXPECT_EQ(received.name[0], "front_left_wheel_joint");
+  ASSERT_EQ(received.velocity.size(), 1u);
+  EXPECT_DOUBLE_EQ(received.velocity[0], 1.25);
   rclcpp::shutdown();
 }

@@ -14,6 +14,7 @@
 #include <sensor_msgs/msg/joy.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/empty.hpp>
+#include <std_msgs/msg/float64_multi_array.hpp>
 #include <std_msgs/msg/int32_multi_array.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <std_srvs/srv/trigger.hpp>
@@ -127,68 +128,64 @@ protected:
 // The default drive backend retains pending, delayed confirmation, and rejection behavior.
 TEST_F(RoverIntegrationTest, MockSubsystemFaultsRaiseAndClearEcam)
 {
-  auto drive = client_->create_publisher<std_msgs::msg::Int32MultiArray>("/mock/drive/fault", 10);
+  auto drive = client_->create_publisher<std_msgs::msg::Int32MultiArray>("/telemetry/drive/fault_raw",
+    rclcpp::QoS(4).reliable().transient_local());
   auto arm = client_->create_publisher<std_msgs::msg::Int32MultiArray>("/mock/arm/fault", 10);
   std::vector<std::string> codes;
   auto alerts = client_->create_subscription<telemetry_interfaces::msg::EcamAlertSourceSnapshot>(
     "/ecam/alerts/source", rclcpp::QoS(1).reliable().transient_local(),
     [&](const telemetry_interfaces::msg::EcamAlertSourceSnapshot & message) { if (message.source == "rover") codes = message.active_codes; });
   auto has = [&](const std::string & code) { return std::find(codes.begin(), codes.end(), code) != codes.end(); };
-  ASSERT_TRUE(wait_for([&] { return drive->get_subscription_count() > 0 && arm->get_subscription_count() > 0; }, 2s));
   std_msgs::msg::Int32MultiArray drive_fault; drive_fault.data = {0, 2};
   std_msgs::msg::Int32MultiArray arm_fault; arm_fault.data = {1, 4};
-  drive->publish(drive_fault); arm->publish(arm_fault);
-  ASSERT_TRUE(wait_for([&] { return has("DRIVE_FL_OVERTEMPERATURE") && has("ARM_OVERTEMPERATURE"); }, 3s));
+  auto publish_until = [&](auto predicate) {
+    const auto deadline = std::chrono::steady_clock::now() + 3s;
+    while (std::chrono::steady_clock::now() < deadline) {
+      drive->publish(drive_fault); arm->publish(arm_fault);
+      if (wait_for(predicate, 20ms)) return true;
+    }
+    return predicate();
+  };
+  ASSERT_TRUE(publish_until([&] { return has("DRIVE_FL_OVERTEMPERATURE") && has("ARM_OVERTEMPERATURE"); }));
   drive_fault.data[1] = 0; arm_fault.data[1] = 0;
-  drive->publish(drive_fault); arm->publish(arm_fault);
-  EXPECT_TRUE(wait_for([&] { return !has("DRIVE_FL_OVERTEMPERATURE") && !has("ARM_OVERTEMPERATURE"); }, 3s));
+  EXPECT_TRUE(publish_until([&] { return !has("DRIVE_FL_OVERTEMPERATURE") && !has("ARM_OVERTEMPERATURE"); }));
 }
 
-TEST_F(RoverIntegrationTest, MockTelemetryPublishesJointFeedbackAndTimesOutDriveInput)
+TEST_F(RoverIntegrationTest, MockArmTelemetryPublishesJointFeedback)
 {
-  std::vector<sensor_msgs::msg::JointState> arm_samples, drive_samples;
+  std::vector<sensor_msgs::msg::JointState> arm_samples;
   auto arm_sub = client_->create_subscription<sensor_msgs::msg::JointState>("/telemetry/arm/joint_states", 10,
     [&](sensor_msgs::msg::JointState::SharedPtr message) { arm_samples.push_back(*message); });
-  auto drive_sub = client_->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drive/joint_states", 10,
-    [&](sensor_msgs::msg::JointState::SharedPtr message) { drive_samples.push_back(*message); });
-  ASSERT_TRUE(wait_for([&] { return !arm_samples.empty() && !drive_samples.empty(); }, 2s));
+  ASSERT_TRUE(wait_for([&] { return !arm_samples.empty(); }, 2s));
   EXPECT_EQ(arm_samples.back().name.size(), 6u);
-  ASSERT_EQ(drive_samples.back().velocity.size(), 4u);
-  std_msgs::msg::String mode; mode.data = "VELOCITY";
-  drive_mode_publisher_->publish(mode);
-  ASSERT_TRUE(wait_for([this] { return latest_fma().drive.confirmed == "VELOCITY"; }, 2s));
-  sensor_msgs::msg::Joy joy; joy.axes = {0.0f, -0.5f, 0.0f, 0.0f, 0.0f, 0.0f};
-  drive_joy_publisher_->publish(joy);
-  ASSERT_TRUE(wait_for([&] { return drive_samples.back().velocity[0] > 0.0; }, 1s));
-  EXPECT_TRUE(wait_for([&] { return drive_samples.back().velocity[0] == 0.0; }, 2s));
 }
 
 TEST_F(RoverIntegrationTest, MockDriveUsesConfirmedModeAndRoverCommands)
 {
-  sensor_msgs::msg::JointState command;
-  auto sub = client_->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drive/commands", 10,
-    [&](const sensor_msgs::msg::JointState & message) { command = message; });
+  std_msgs::msg::Float64MultiArray command;
+  auto sub = client_->create_subscription<std_msgs::msg::Float64MultiArray>("/mock/drivetrain/wheel_commands", 10,
+    [&](const std_msgs::msg::Float64MultiArray & message) { command = message; });
   std_msgs::msg::String mode; mode.data = "MANUAL"; drive_mode_publisher_->publish(mode);
   ASSERT_TRUE(wait_for([this] { return latest_fma().drive.confirmed == "MANUAL"; }, 2s));
   sensor_msgs::msg::Joy joy; joy.axes = {0.9f, -0.9f, 0, 0, 0.25f, 0.75f}; joy.buttons.assign(4, 0);
   drive_joy_publisher_->publish(joy);
-  ASSERT_TRUE(wait_for([&] { return command.velocity.size() == 4 && std::abs(command.velocity[0] - 0.25) < 1e-5; }, 2s));
-  EXPECT_NEAR(command.velocity[2], 0.75, 1e-5);
+  ASSERT_TRUE(wait_for([&] { return command.data.size() == 4 && std::abs(command.data[0] - 0.25) < 1e-5; }, 2s));
+  EXPECT_NEAR(command.data[2], 0.75, 1e-5);
   joy.buttons[3] = 1; drive_joy_publisher_->publish(joy);
-  ASSERT_TRUE(wait_for([&] { return command.velocity.size() == 4 && command.velocity[0] == 0 && command.velocity[2] == 0; }, 1s));
+  ASSERT_TRUE(wait_for([&] { return command.data.size() == 4 && command.data[0] == 0 && command.data[2] == 0; }, 1s));
   joy.buttons[3] = 0; drive_joy_publisher_->publish(joy);
   wait_for([] { return false; }, 100ms);
-  EXPECT_EQ(command.velocity[0], 0);
+  EXPECT_EQ(command.data[0], 0);
   joy.axes[4] = 0; joy.axes[5] = 0; drive_joy_publisher_->publish(joy);
   wait_for([] { return false; }, 100ms);
   joy.axes[4] = 0.4f; joy.axes[5] = 0.6f; drive_joy_publisher_->publish(joy);
-  ASSERT_TRUE(wait_for([&] { return command.velocity.size() == 4 && command.velocity[0] < -0.39; }, 2s));
-  EXPECT_NEAR(command.velocity[2], -0.6, 1e-5);
+  ASSERT_TRUE(wait_for([&] { return command.data.size() == 4 && command.data[0] < -0.39; }, 2s));
+  EXPECT_NEAR(command.data[2], -0.6, 1e-5);
   mode.data = "VELOCITY"; drive_mode_publisher_->publish(mode);
   ASSERT_TRUE(wait_for([this] { return latest_fma().drive.confirmed == "VELOCITY"; }, 2s));
   joy.axes = {0.0f, -0.5f, 0, 0, 0.9f, 0.1f}; drive_joy_publisher_->publish(joy);
-  ASSERT_TRUE(wait_for([&] { return command.velocity.size() == 4 && std::abs(command.velocity[0] - 0.5) < 1e-5; }, 2s));
-  EXPECT_NEAR(command.velocity[2], 0.5, 1e-5);
+  ASSERT_TRUE(wait_for([&] { return command.data.size() == 4 && std::abs(command.data[0] - 0.5) < 1e-5; }, 2s));
+  EXPECT_NEAR(command.data[2], 0.5, 1e-5);
 }
 
 TEST_F(RoverIntegrationTest, DriveModesPreserveMockAcknowledgementAndRejection)

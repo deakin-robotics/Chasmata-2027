@@ -20,7 +20,8 @@ COPY rover/shared/ecam_alerts /workspace/src/ecam_alerts
 COPY rover/subsystems/control/arm/real/driver/rover_ws/src/arm_interfaces /workspace/src/arm_interfaces
 COPY rover/subsystems/control/arm/real/driver/rover_ws/src/dcr_arm_driver /workspace/src/dcr_arm_driver
 COPY rover/subsystems/control/arm/mock/driver /workspace/src/arm_mock_driver
-COPY rover/subsystems/control/drivetrain/rover_drivetrain_control/include/rover_drivetrain_control/ecam_fault_monitor.hpp /workspace/src/rover_drivetrain_control/include/rover_drivetrain_control/ecam_fault_monitor.hpp
+COPY rover/subsystems/control/drivetrain/mock/driver /workspace/src/rover_drivetrain_mock_driver
+COPY rover/subsystems/control/drivetrain/real/driver/rover_drivetrain_control/include/rover_drivetrain_control/ecam_fault_monitor.hpp /workspace/src/rover_drivetrain_control/include/rover_drivetrain_control/ecam_fault_monitor.hpp
 COPY rover/rover /workspace/src/rover
 
 RUN source /opt/ros/jazzy/setup.bash \

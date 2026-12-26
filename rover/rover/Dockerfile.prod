@@ -19,8 +19,8 @@ COPY rover/subsystems/control/arm/real/driver/rover_ws/src/arm_interfaces /works
 COPY rover/subsystems/control/arm/real/driver/rover_ws/src/dcr_arm_driver /workspace/src/dcr_arm_driver
 COPY rover/subsystems/control/arm/real/driver/rover_ws/src/nobleo_socketcan_bridge /workspace/src/nobleo_socketcan_bridge
 COPY rover/rover /workspace/src/rover
-COPY rover/subsystems/control/drivetrain/rover_drivetrain_interfaces /workspace/src/rover_drivetrain_interfaces
-COPY rover/subsystems/control/drivetrain/rover_drivetrain_control /workspace/src/rover_drivetrain_control
+COPY rover/subsystems/control/drivetrain/interfaces /workspace/src/rover_drivetrain_interfaces
+COPY rover/subsystems/control/drivetrain/real/driver/rover_drivetrain_control /workspace/src/rover_drivetrain_control
 RUN source /opt/ros/jazzy/setup.bash && colcon build --symlink-install
 
 ENTRYPOINT ["/bin/bash", "/workspace/src/rover/run-production.sh"]

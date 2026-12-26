@@ -4,7 +4,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <functional>
 #include <string>
 #include <utility>
 #include <rclcpp/rclcpp.hpp>
@@ -15,11 +14,11 @@
 #include <geometry_msgs/msg/twist_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 
-namespace rover {
+namespace rover_drivetrain_mock_driver {
 class MockDrivetrain final
 {
 public:
-  MockDrivetrain(rclcpp::Node & node, std::function<bool()> enabled) : node_(node), enabled_(std::move(enabled))
+  explicit MockDrivetrain(rclcpp::Node & node) : node_(node)
   {
     publisher_ = node.create_publisher<sensor_msgs::msg::JointState>("/mock/drivetrain/joint_states", 10);
     commands_ = node.create_publisher<sensor_msgs::msg::JointState>("/mock/drivetrain/commands", 10);
@@ -35,13 +34,15 @@ public:
       });
     subscriber_ = node.create_subscription<std_msgs::msg::Float64MultiArray>("/mock/drivetrain/wheel_commands", 10,
       [this](const std_msgs::msg::Float64MultiArray & message) {
-        if (!enabled_() || message.data.size() != 4 ||
+        if (message.data.size() != 4 ||
             !std::all_of(message.data.begin(), message.data.end(), [](double v) { return std::isfinite(v); })) return;
         std::copy(message.data.begin(), message.data.end(), targets_.begin());
         last_input_ = std::chrono::steady_clock::now();
       });
     timer_ = node.create_wall_timer(std::chrono::milliseconds(100), [this] {
-      if (!enabled_() || std::chrono::steady_clock::now() - last_input_ > std::chrono::milliseconds(300)) targets_.fill(0.0);
+      const bool command_active = last_input_ != std::chrono::steady_clock::time_point{} &&
+        std::chrono::steady_clock::now() - last_input_ <= std::chrono::milliseconds(300);
+      if (!command_active) targets_.fill(0.0);
       const auto now = std::chrono::steady_clock::now();
       const double dt = last_sample_ == std::chrono::steady_clock::time_point{} ? 0.1 :
         std::clamp(std::chrono::duration<double>(now - last_sample_).count(), 0.001, 0.25);
@@ -55,7 +56,7 @@ public:
         if (targets[wheel] == 0.0 && std::abs(wheel_speed_[wheel]) < 0.01) wheel_speed_[wheel] = 0.0;
         const double torque = inertia * acceleration + drag * wheel_speed_[wheel];
         // Raw counts are a synthetic current derived from motor torque, not joystick input.
-        mock_current_[wheel] = enabled_() ? std::abs(torque) * 80.0 : 0.0;
+        mock_current_[wheel] = command_active ? std::abs(torque) * 80.0 : 0.0;
       }
       sensor_msgs::msg::JointState message;
       message.header.stamp = node_.now();
@@ -97,7 +98,6 @@ public:
   }
 private:
   rclcpp::Node & node_;
-  std::function<bool()> enabled_;
   std::array<double, 4> targets_{};
   std::array<std::int32_t, 4> simulated_faults_{};
   std::array<double, 4> mock_current_{}, wheel_speed_{};
