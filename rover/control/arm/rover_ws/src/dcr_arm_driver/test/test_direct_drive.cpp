@@ -221,6 +221,16 @@ TEST_F(AmbiguousStartupTest, ConfirmFoldedPoseAllowsStartupWithoutRearm) {
   speed();
 }
 
+TEST_F(AmbiguousStartupTest, UnresolvedPositionAllowsDirectSpeedOnly) {
+  stop = false;
+  run(120ms);
+  EXPECT_FALSE(status.feedback_fresh);
+  command(DirectDrive::POSITION, 175);
+  stopped();
+  command(DirectDrive::SPEED, 5);
+  speed();
+}
+
 TEST_F(DirectDriveTest, HealthyStartupEnablesDirectDriveAtMeasuredFoldedPose) {
   stopped();
   EXPECT_TRUE(status.motion_inhibited);
@@ -258,20 +268,19 @@ TEST_F(DirectDriveTest, FaultClearCannotResumeOldCommand) {
   stopped();
   EXPECT_FALSE(call(rearm));
   fault = 0;
-  run(600ms);
-  command(DirectDrive::SPEED, 5);
   stopped();
-  ASSERT_TRUE(call(rearm));
+  command(DirectDrive::SPEED, 5);
+  speed();
 }
-TEST_F(DirectDriveTest, EveryReportedFaultBitLatches) {
+TEST_F(DirectDriveTest, EveryReportedFaultBitStopsMotion) {
   for (unsigned bit = 0; bit < 8; ++bit) {
-    ASSERT_TRUE(call(rearm));
+    command(DirectDrive::SPEED, 5);
+    speed();
     fault = 1u << bit;
     run(30ms);
     stopped();
     fault = 0;
-    run(600ms);
-    EXPECT_TRUE(status.motion_inhibited);
+    stopped();
   }
 }
 TEST_F(DirectDriveTest, EstopClearNeedsExplicitRearm) {
@@ -289,24 +298,18 @@ TEST_F(DirectDriveTest, EstopClearNeedsExplicitRearm) {
   command(DirectDrive::SPEED, 5);
   speed();
 }
-TEST_F(DirectDriveTest, LostCanAndCollapseRequireFreshReference) {
-  ASSERT_TRUE(call(rearm));
+TEST_F(DirectDriveTest, EncoderTimeoutRecoversWithFreshFeedback) {
+  command(DirectDrive::SPEED, 5);
+  speed();
   send_feedback = false;
   run(300ms);
   stopped();
   send_feedback = true;
   angle = 8192;
-  run(600ms);
-  EXPECT_FALSE(status.feedback_fresh);
-  EXPECT_FALSE(call(rearm));
-  stop = true;
-  run(120ms);
-  ASSERT_TRUE(call(folded));
-  run(150ms);
+  stopped();
   EXPECT_TRUE(status.feedback_fresh);
-  stop = false;
-  run(600ms);
-  ASSERT_TRUE(call(rearm));
+  command(DirectDrive::SPEED, 5);
+  speed();
 }
 TEST_F(DirectDriveTest, FoldedConfirmationRequiresActualMatchingPose) {
   stop = true;
@@ -320,27 +323,39 @@ TEST_F(DirectDriveTest, OldStampedFeedbackDoesNotRenewFreshness) {
   stopped();
   EXPECT_FALSE(status.feedback_fresh);
 }
-TEST_F(DirectDriveTest, EncoderOutsideProtocolRangeLatches) {
-  ASSERT_TRUE(call(rearm));
+TEST_F(DirectDriveTest, InvalidEncoderPayloadOnlyStopsOnFeedbackTimeout) {
+  command(DirectDrive::POSITION, 35);
   angle = 20000;
   run(40ms);
+  EXPECT_EQ(latest().data[0], 0xC2);
+  run(250ms);
   stopped();
-  EXPECT_FALSE(call(rearm));
+  EXPECT_FALSE(status.feedback_fresh);
 }
-TEST_F(DirectDriveTest, OverspeedLatches) {
-  ASSERT_TRUE(call(rearm));
+TEST_F(DirectDriveTest, OverspeedRecoveryRequiresAllJointsWithinSpeedLimits) {
+  command(DirectDrive::SPEED, 5);
   rpm100 = 2000;
   run(40ms);
   stopped();
-  EXPECT_FALSE(call(rearm));
+  rpm100 = 1000;
+  run(60ms);
+  command(DirectDrive::SPEED, 5);
+  stopped();
+  rpm100 = 800;
+  run(60ms);
+  command(DirectDrive::SPEED, 5);
+  speed();
 }
-TEST_F(DirectDriveTest, CanErrorLatches) {
-  ASSERT_TRUE(call(rearm));
+TEST_F(DirectDriveTest, CanErrorRequiresFreshFeedbackAndNewCommand) {
+  command(DirectDrive::SPEED, 5);
   can_msgs::msg::Frame f;
   f.is_error = true;
   feedback->publish(f);
   run(40ms);
   stopped();
+  EXPECT_TRUE(status.feedback_fresh);
+  command(DirectDrive::SPEED, 5);
+  speed();
 }
 TEST_F(DirectDriveTest, InvalidCommandsDoNotReplaceValidCommand) {
   ASSERT_TRUE(call(rearm));
@@ -460,16 +475,17 @@ TEST_F(DirectDriveTest, SpeedToPositionReseedsOnceAndKeepsRateLimit) {
 }
 TEST_F(DirectDriveTest, ReleaseDoesNotResumeControllerTarget) {
   ASSERT_TRUE(call(rearm));
-  command(DirectDrive::SPEED, 5);
-  command(DirectDrive::CONTROLLER);
-  stopped();
   action_msgs::msg::GoalStatusArray status_msg;
   action_msgs::msg::GoalStatus goal;
   goal.status = action_msgs::msg::GoalStatus::STATUS_EXECUTING;
   status_msg.status_list.push_back(goal);
   goals->publish(status_msg);
   run(30ms);
+  command(DirectDrive::SPEED, 5);
+  command(DirectDrive::CONTROLLER);
+  run(30ms);
   EXPECT_EQ(latest().data[0], 0xC2);
+  EXPECT_FALSE(status.motion_inhibited);
 }
 TEST_F(DirectDriveTest, ActiveTrajectoryRejectsDirectAndRearm) {
   ASSERT_TRUE(call(rearm));
@@ -483,7 +499,7 @@ TEST_F(DirectDriveTest, ActiveTrajectoryRejectsDirectAndRearm) {
   EXPECT_EQ(latest().data[0], 0xC2);
   EXPECT_FALSE(call(rearm));
 }
-TEST_F(DirectDriveTest, NonfiniteControllerTargetLatches) {
+TEST_F(DirectDriveTest, NonfiniteControllerTargetHoldsLastPosition) {
   ASSERT_TRUE(call(rearm));
   action_msgs::msg::GoalStatusArray a;
   action_msgs::msg::GoalStatus g;
@@ -491,11 +507,24 @@ TEST_F(DirectDriveTest, NonfiniteControllerTargetLatches) {
   a.status_list.push_back(g);
   goals->publish(a);
   run(20ms);
+  const auto last_valid = latest();
+  ASSERT_EQ(last_valid.data[0], 0xC2);
   auto interfaces = hardware.export_command_interfaces();
   ASSERT_TRUE(
       interfaces[0].set_value(std::numeric_limits<double>::quiet_NaN()));
   run(20ms);
-  stopped();
+  EXPECT_EQ(latest().data, last_valid.data);
+  ASSERT_TRUE(interfaces[0].set_value(0.7));
+  run(40ms);
+  EXPECT_EQ(latest().data, last_valid.data);
+  a.status_list.clear();
+  goals->publish(a);
+  run(30ms);
+  a.status_list.push_back(g);
+  goals->publish(a);
+  run(100ms);
+  EXPECT_EQ(latest().data[0], 0xC2);
+  EXPECT_NE(latest().data, last_valid.data);
 }
 TEST_F(DirectDriveTest, InvalidConfigurationRejected) {
   TestHardware h;

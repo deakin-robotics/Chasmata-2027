@@ -16,11 +16,11 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 
 - Startup uses measured joint positions. It never commands an assumed zero or automatically homes the folded arm.
 - `/estop` must be continuously published by the safety authority, including `false` when clear. A clear state expires after 500 ms.
-- Faults latch. Restored feedback or a new motion command cannot clear the latch.
+- E-stop assertion or heartbeat loss after the first clear heartbeat, and hardware deactivation or error, require rearm.
 - `/arm/rearm` requires an enabled commissioning profile, a clear live E-stop, 500 ms of healthy feedback, stationary joints and no active trajectory.
 - Direct position commands expire after 500 ms and speed commands after 250 ms. Stream at least 10 Hz. Silence stops direct control. A fresh command can start motion again while the arm is healthy.
 - Direct commands are rejected during an active trajectory. Releasing direct control stops the arm. Submit a new goal to return to trajectory control.
-- Missing encoder or motor status, reported motor faults, invalid feedback and measured overspeed inhibit all joints. After encoder loss, previous turn references are discarded because the arm could have moved while disconnected.
+- Stale encoder or motor feedback, reported motor faults, and CAN errors stop commands until feedback is healthy again. Overspeed stops commands until all joints are within their configured speed limits. Send a fresh command after recovery.
 - `/arm/confirm_folded_pose` resolves ambiguous encoder turns only after physical confirmation at a calibrated, supported folded pose with E-stop asserted. Configure per-joint references as described in the commissioning guide.
 - `/arm/set_home` is removed. It previously reset local state without verifying a motor acknowledgement. Folded confirmation does not redefine the encoder origin.
 - Position setpoints are slew-limited by the URDF velocity. This is not a replacement for hardware speed/current limits or collision avoidance.
@@ -170,7 +170,7 @@ ros2 topic pub --rate 10 /estop std_msgs/msg/Bool '{data: false}'
 
 At startup the driver waits for enabled motion, a live clear E-stop heartbeat, at least 500 ms of healthy feedback, and stationary joints before accepting a fresh command. Call `/arm/rearm` after a latched fault once those checks pass and any active trajectories have ended. Routine stops, direct command timeouts and switches between direct drive and trajectories need only a new command.
 
-An E-stop already asserted at startup blocks motion until the safety authority clears it. If the startup encoder turn is ambiguous, confirm the physically verified folded pose with E-stop asserted before clearing E-stop and sending a fresh command.
+An E-stop already asserted at startup blocks motion until the safety authority clears it. If the startup encoder turn is ambiguous, use direct speed to reach an unambiguous angle or confirm the physically verified folded pose with E-stop asserted.
 
 ```bash
 ros2 service call /arm/rearm std_srvs/srv/Trigger '{}'
@@ -235,13 +235,13 @@ Arm requests use each motor's CAN ID (`0x01`–`0x06`) and status request bytes 
 
 ### Encoder startup ambiguity
 
-The `A4` feedback reports a wrapped encoder angle. The driver uses the URDF limits to resolve the initial turn. After establishing a reference, it tracks the closest equivalent encoder angle across the URDF bounds and encoder wrap. If more than one revolution value fits those limits, a wrapped angle alone cannot identify the physical turn. Startup remains inhibited when the sample is ambiguous; it does not automatically home the motor or assume the folded pose is zero. The driver can establish an initial turn reference when the configured range and sample identify one unique position.
+The `A4` feedback reports a wrapped encoder angle. The driver uses the URDF limits to resolve the initial turn. After establishing a reference, it tracks the closest equivalent encoder angle across the URDF bounds and encoder wrap. If more than one revolution value fits those limits, a wrapped angle alone cannot identify the physical turn. An unresolved position blocks trajectories and position commands for that joint. Direct speed control can jog the joint with fresh encoder and motor status, a clear E-stop, and no active trajectory.
 
-If feedback is lost for more than 250 ms, the driver latches inhibition and discards the previous turn reference because the arm may have moved while disconnected. If the last known position was outside the URDF limits, the driver requires folded-pose confirmation before restoring the turn reference. After physically supporting and confirming the arm at its calibrated folded pose, configure that joint's measured `<joint_name>_folded_reference_rad` in the URDF and follow the `/arm/confirm_folded_pose` procedure above. That service requires asserted E-stop, fresh stationary feedback, no active trajectory, and agreement with the configured reference; it resolves the encoder turn only and never commands a motor home operation.
+If encoder feedback is lost for more than 250 ms, or a CAN error arrives, the driver clears active commands and waits for fresh feedback. It retains the last turn reference and resolves the new sample to the closest equivalent angle. Movement of more than half a turn while disconnected can make that estimate wrong. Use `/arm/confirm_folded_pose` if a physical reference needs to be re-established.
 
 ### Fault and stop behavior
 
-The driver latches an arm wide inhibit if any configured joint has stale encoder or motor status (250 ms), a reported nonzero motor fault, an invalid/ambiguous encoder, measured overspeed, or if a CAN error frame arrives. It also latches on asserted or expired E-stop state (500 ms after the last heartbeat), invalid controller target, or lifecycle deactivation/error. Faults are reported in `/arm/control/status`; motor status details are published on `/motor_stat_1` and `/motor_stat_2`.
+The driver latches inhibition on asserted or expired E-stop state after the first clear heartbeat (500 ms after the last heartbeat), and on lifecycle deactivation or error. It discards malformed encoder samples and stops if valid feedback then times out. An invalid controller target freezes the last valid commanded position for the active trajectory. End the goal and send a new one to resume. Driver and motor status are available on `/arm/control/status`, `/motor_stat_1` and `/motor_stat_2`.
 
 When inhibited, the host requests zero speed and prevents new motion. This request cannot reach a motor over a failed CAN link and cannot guarantee support after loss of motor power or torque. On a gravity loaded arm, mechanical support and a verified motor side watchdog or brake are required. The driver does not automatically clear motor faults. After diagnosing the cause, physically verifying the arm's position and restoring healthy feedback and the live clear E-stop heartbeat, wait until the arm is stationary and no trajectory is active, call `/arm/rearm`, require success, and submit a new command. Reconnection does not resume the previous command. The software checks the status faults visible in the A4/AE protocol; it cannot detect unreported hardware or mechanical failures.
 
@@ -255,9 +255,9 @@ ros2 topic pub --rate 10 /estop std_msgs/msg/Bool '{data: true}'
 
 Never leave competing clear/asserted publishers running. Missing authority for 500 ms also latches inhibition. A host stop request cannot cross a disconnected CAN bus or maintain torque through power loss; support a gravity-loaded mechanism throughout commissioning.
 
-On a fault, stop command publishers, cancel outstanding trajectories through their action client, support the mechanism and inspect the reported reason. Fix the actual fault and verify position against a physical reference. Restore fresh feedback and the actual clear heartbeat, wait for a stationary joint and healthy dwell, then call `/arm/rearm` and issue a new command. Reconnection never resumes old motion. Motor fault clearing must follow the verified controller procedure; the driver does not clear faults automatically.
+On a fault, stop command publishers, cancel outstanding trajectories through their action client, support the mechanism and inspect the reported reason. Recover feedback or resolve the reported motor fault before sending a fresh command. Call `/arm/rearm` when status reports a latched fault. Motor fault clearing must follow the verified controller procedure.
 
-After feedback loss the driver discards turn references. For an ambiguous folded pose, configure measured `<joint_name>_folded_reference_rad` values as described in the commissioning guide. With the arm physically confirmed at that supported pose, E-stop asserted, fresh stationary feedback and no active trajectory:
+For an ambiguous folded pose, configure measured `<joint_name>_folded_reference_rad` values as described in the commissioning guide. With the arm physically confirmed at that supported pose, E-stop asserted, fresh stationary feedback and no active trajectory:
 
 ```bash
 ros2 service call /arm/confirm_folded_pose std_srvs/srv/Trigger '{}'
@@ -285,7 +285,7 @@ colcon test-result --verbose
 | Position ambiguous/out of limits | Measured encoder coordinate, configured limits and physical turn reference; do not redefine zero automatically. |
 | Direct command ignored | Correct ID/mode, units, limits, feedback, E-stop state, latched fault status and no active trajectory. |
 | Direct drive stops after publisher silence | Direct commands must remain streamed at 10 Hz or faster. |
-| Interface errors/bus-off | Inspect `ip -details -statistics link show`; repair the bus, verify position, then explicitly rearm. |
+| Interface errors/bus-off | Inspect `ip -details -statistics link show`, repair the bus and wait for fresh feedback before issuing a new command. |
 
 For the first physical test, record the software commit, calibrated profile, motor/driver model and firmware, CAN ID, raw feedback, commanded/observed displacement, and actual stop behavior. Start with a secured single motor before progressing to a supported arm. Mock regression success does not close physical acceptance items.
 

@@ -121,7 +121,8 @@ private:
   void send_frame(can_msgs::msg::Frame frame);
   bool fault_latched_{false};
   bool startup_ready_{false};
-  bool ever_ready_{false};
+  bool overspeed_stop_{false};
+  bool hold_trajectory_{false};
   std::string fault_reason_;
   std::chrono::steady_clock::time_point healthy_since_{};
   std::chrono::steady_clock::time_point last_estop_{};
@@ -130,6 +131,7 @@ private:
   void stop_commands();
   bool estop_clear(std::chrono::steady_clock::time_point now) const;
   bool joints_stationary() const;
+  bool all_encoder_frames_fresh(std::chrono::steady_clock::time_point now) const;
 
   // CAN bridge topics: publish outgoing frames on .../tx, receive on .../rx
   rclcpp::Publisher<can_msgs::msg::Frame>::SharedPtr can_pub_;

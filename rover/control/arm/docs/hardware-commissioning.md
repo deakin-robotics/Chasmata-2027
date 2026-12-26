@@ -11,15 +11,16 @@ The operator confirmed that the motors directly drive the joints with a 1:1 mech
 | Condition | Driver response | Recovery |
 | --- | --- | --- |
 | Initial startup | Zero-speed requests until the startup checks pass and a fresh command arrives | At least 500 ms of healthy feedback, a live clear E-stop heartbeat and stationary joints |
-| Missing any encoder/status for 250 ms | Inhibit all joints, clear direct commands, send zero speed | Restore communication, inspect/support arm, cancel goals, dwell and rearm |
-| Encoder feedback lost | Discard turn references for the whole arm | Resolve from unambiguous feedback or physically confirm calibrated folded pose |
-| Any nonzero motor fault byte / CAN error frame | Latch fault, stop requests | Diagnose/reset hardware using verified procedure; never auto-clear; rearm only after health recovers |
-| Invalid 14-bit encoder payload, ambiguous/out-of-limit position | Latch inhibit | Correct feedback/calibration/reference; rearm |
-| Measured speed > 1.5 × URDF velocity + 0.1 rad/s | Latch inhibit | Stabilize, investigate cause, rearm |
+| Missing encoder or motor status for 250 ms | Stop commands and retain encoder turn references | Wait for fresh feedback, then send a new command |
+| Nonzero motor fault byte | Stop commands while the motor reports a fault | Wait for fresh, healthy motor status, then send a new command |
+| CAN error frame | Stop commands and discard cached feedback | Wait for fresh encoder and healthy motor status, then send a new command |
+| Invalid 14-bit encoder payload | Discard the frame | Stop commands if valid feedback times out |
+| Unresolved encoder position | Stop current commands when a position becomes invalid | Direct speed remains available with fresh feedback. Position control requires a resolved angle |
+| Measured speed > 1.5 × URDF velocity + 0.1 rad/s | Stop commands | Wait for fresh feedback showing all joints within their URDF velocity limits, then send a new command |
 | E-stop asserted before the first clear heartbeat | Block motion | Clear via live authority and send a fresh command once the startup checks pass |
 | E-stop asserted after the first clear heartbeat, or clear heartbeat expires after 500 ms | Latch inhibit | Clear via live authority, then explicit rearm |
 | Direct position refresh exceeds 500 ms or speed refresh exceeds 250 ms | Clear direct commands and request zero speed | Start a fresh command stream |
-| Nonfinite/out-of-limit controller command during enabled controller motion | Latch inhibit | Cancel/repair goal, rearm |
+| Nonfinite or out-of-limit controller command during enabled controller motion | Hold the last valid commanded position | End the active goal and send a replacement |
 | Direct-control release | Clear direct commands and request zero speed | Submit a fresh direct command or trajectory |
 | Direct command during active trajectory | Reject | Cancel trajectory before selecting direct control |
 | Lifecycle deactivation/error/shutdown | Stop requests and publish inactive readiness | Restore the driver and rearm if reactivating the same hardware interface |
@@ -39,7 +40,7 @@ A newly accepted trajectory can enable controller output when the arm is healthy
 
 Startup uses measured encoder positions, never a fictitious all-zero pose. Do not call a home command to make a folded arm read zero. The previous `/arm/set_home` service was removed because it reset state without a verified motor acknowledgement and could silently change the coordinate frame.
 
-For a unique wrapped encoder position inside joint limits, the driver can establish its initial turn reference from feedback. For ranges wider than a revolution, a wrapped sample can be ambiguous. After communication loss the previous reference is discarded because the arm may have moved or collapsed.
+For a unique wrapped encoder position inside joint limits, the driver can establish its initial turn reference from feedback. For ranges wider than a revolution, a wrapped sample can be ambiguous. After communication loss the driver retains the prior reference and assumes the closest equivalent angle. Movement of more than half a turn during the gap can invalidate that estimate.
 
 To resolve an ambiguous folded pose, supply **calibrated** values for every joint in the URDF hardware parameters:
 
@@ -75,11 +76,11 @@ Bring up the real SocketCAN adapter separately at its verified bitrate. The hard
 
 1. Secure/support the arm; check adapter, bus termination, independent stop and motor configuration. Keep personnel outside the possible fall envelope.
 2. Start bridge and arm stack. Inspect `/arm/joint_states`, motor telemetry and `/arm/control/status`. Confirm actual folded angles and signs before commanding motion.
-3. Resolve an ambiguous folded turn only through the supported physical check above. Correct controller faults using the confirmed motor procedure.
+3. Resolve an ambiguous turn by jogging to an unambiguous reading with direct speed, or use the physical folded-pose check above. Correct controller faults using the confirmed motor procedure.
 4. Publish the current E-stop state from the live safety authority. To clear, maintain `false` continuously. Cancel active or canceling trajectory goals.
 5. At startup or after a latched fault, wait for at least 500 ms of healthy feedback and a stationary arm. For a latched fault, call `/arm/rearm` (`std_srvs/srv/Trigger`) and require a successful response.
 6. Issue a new small bounded trajectory or a continuously refreshed direct command. All position outputs are slew-limited against the last sent target using the URDF velocity and at most 40 ms per update. This limits setpoint change, not guaranteed motor speed.
-7. On any fault, support and inspect the arm before recovery. Communication restoration and clearing E-stop never resume old motion. Repeat the relevant steps and rearm deliberately.
+7. On a fault, support and inspect the arm before recovery. After healthy feedback returns, send a fresh command. Rearm if the driver reports a latched fault.
 
 ## Transport changes and remaining limits
 
