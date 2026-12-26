@@ -12,8 +12,8 @@ backends do not publish simulated subsystem telemetry.
 | `/telemetry/arm/motor_detail` | `arm_interfaces/msg/MotorStat2` | Motor state and structured fault bits from the selected backend |
 | `/telemetry/arm/commands` | `dcr_arm_driver/msg/DirectDrive` | Simulated Manual commands or real direct-drive commands |
 | `/telemetry/arm/trajectory_commands` | `sensor_msgs/msg/JointState` | Desired positions from mock or real trajectory feedback |
-| `/drivetrain/telemetry/rover` | `rover_drivetrain_interfaces/msg/DrivetrainTelemetry` | 1 Hz monitoring and immediate fault/safety updates |
-| `/drivetrain/telemetry/gui` | `rover_drivetrain_interfaces/msg/DrivetrainTelemetry` | Live aggregate while DRIVE is displayed, up to 10 Hz |
+| `/drivetrain/telemetry/rover` | `rover_drivetrain_interfaces/msg/DrivetrainTelemetry` | Driver assembled; 1 Hz monitoring and immediate fault/safety updates |
+| `/drivetrain/telemetry/gui` | `rover_drivetrain_interfaces/msg/DrivetrainTelemetry` | Driver assembled; live aggregate while DRIVE is displayed, up to 10 Hz |
 | `/telemetry/recovery_snapshot` | `telemetry_interfaces/msg/RecoverySnapshot` | Fresh current data and explicit unavailable fields, once per second |
 
 Rover Control interprets Manual and Velocity inputs using the same mapping for
@@ -52,8 +52,10 @@ DRIVE viewers publish `/telemetry/drivetrain/demand` with a unique client ID and
 refresh it every second. The Rover expires missing clients after three seconds
 and publishes `/drivetrain/driver/telemetry_live` while any viewer remains. The
 active driver uses this state for optional polling in its existing bus scheduler.
-Rover publishes the two aggregate streams, and GUI subscribes directly to the GUI
-stream. Neither telemetry stream accepts commands.
+The selected mock or real driver assembles and publishes both aggregate streams.
+Rover only aggregates viewer leases and publishes `/drivetrain/driver/telemetry_live`;
+GUI subscribes directly to the GUI stream. Unsupported fields stay invalid, and
+neither telemetry stream accepts commands.
 Optional current and temperature polling uses a slower baseline without a viewer.
 The 10 Hz ceiling is not a guarantee; control, stop and fault traffic retain
 priority and the existing speed/fault polling remains independent of the page.

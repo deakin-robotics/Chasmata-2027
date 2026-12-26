@@ -16,6 +16,7 @@
 #include <std_msgs/msg/empty.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
 #include <std_msgs/msg/int32_multi_array.hpp>
+#include <rover_drivetrain_interfaces/msg/drivetrain_telemetry.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <std_srvs/srv/trigger.hpp>
 #include <telemetry_interfaces/msg/fma_state.hpp>
@@ -128,15 +129,15 @@ protected:
 // The default drive backend retains pending, delayed confirmation, and rejection behavior.
 TEST_F(RoverIntegrationTest, MockSubsystemFaultsRaiseAndClearEcam)
 {
-  auto drive = client_->create_publisher<std_msgs::msg::Int32MultiArray>("/drivetrain/telemetry/fault_raw",
-    rclcpp::QoS(4).reliable().transient_local());
+  auto drive = client_->create_publisher<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/rover", 10);
   auto arm = client_->create_publisher<std_msgs::msg::Int32MultiArray>("/mock/arm/fault", 10);
   std::vector<std::string> codes;
   auto alerts = client_->create_subscription<telemetry_interfaces::msg::EcamAlertSourceSnapshot>(
     "/ecam/alerts/source", rclcpp::QoS(1).reliable().transient_local(),
     [&](const telemetry_interfaces::msg::EcamAlertSourceSnapshot & message) { if (message.source == "rover") codes = message.active_codes; });
   auto has = [&](const std::string & code) { return std::find(codes.begin(), codes.end(), code) != codes.end(); };
-  std_msgs::msg::Int32MultiArray drive_fault; drive_fault.data = {0, 2};
+  rover_drivetrain_interfaces::msg::DrivetrainTelemetry drive_fault; drive_fault.wheels.resize(4);
+  drive_fault.wheels[0].raw_fault_valid = true; drive_fault.wheels[0].raw_fault = 2;
   std_msgs::msg::Int32MultiArray arm_fault; arm_fault.data = {1, 4};
   auto publish_until = [&](auto predicate) {
     const auto deadline = std::chrono::steady_clock::now() + 3s;
@@ -147,7 +148,7 @@ TEST_F(RoverIntegrationTest, MockSubsystemFaultsRaiseAndClearEcam)
     return predicate();
   };
   ASSERT_TRUE(publish_until([&] { return has("DRIVE_FL_OVERTEMPERATURE") && has("ARM_OVERTEMPERATURE"); }));
-  drive_fault.data[1] = 0; arm_fault.data[1] = 0;
+  drive_fault.wheels[0].raw_fault = 0; arm_fault.data[1] = 0;
   EXPECT_TRUE(publish_until([&] { return !has("DRIVE_FL_OVERTEMPERATURE") && !has("ARM_OVERTEMPERATURE"); }));
 }
 

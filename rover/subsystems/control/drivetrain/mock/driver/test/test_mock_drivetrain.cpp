@@ -4,7 +4,7 @@
 
 #include <gtest/gtest.h>
 #include <rclcpp/rclcpp.hpp>
-#include <sensor_msgs/msg/joint_state.hpp>
+#include <rover_drivetrain_interfaces/msg/drivetrain_telemetry.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
 
 #include "rover_drivetrain_mock_driver/mock_drivetrain.hpp"
@@ -20,13 +20,10 @@ TEST(MockDrivetrain, AppliesWheelSetpointsAndPublishesFeedback)
   auto input = node->create_publisher<std_msgs::msg::Float64MultiArray>("/drivetrain/driver/wheel_commands", 10);
   std::atomic<double> measured_speed{0.0};
   std::atomic<double> commanded_speed{0.0};
-  auto feedback = node->create_subscription<sensor_msgs::msg::JointState>("/drivetrain/telemetry/joint_states", 10,
-    [&](const sensor_msgs::msg::JointState & message) {
-      if (!message.velocity.empty()) measured_speed = message.velocity.front();
-    });
-  auto commands = node->create_subscription<sensor_msgs::msg::JointState>("/drivetrain/telemetry/commands", 10,
-    [&](const sensor_msgs::msg::JointState & message) {
-      if (!message.velocity.empty()) commanded_speed = message.velocity.front();
+  auto feedback = node->create_subscription<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/rover", 10,
+    [&](const rover_drivetrain_interfaces::msg::DrivetrainTelemetry & message) {
+      if (!message.wheel_states.velocity.empty()) measured_speed = message.wheel_states.velocity.front();
+      if (!message.commands.velocity.empty()) commanded_speed = message.commands.velocity.front();
     });
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(node);

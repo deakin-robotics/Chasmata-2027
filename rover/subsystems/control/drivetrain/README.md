@@ -12,9 +12,11 @@ drivetrain/
 ```
 
 The mock driver simulates wheel response, odometry, and raw motor telemetry. It
-accepts `/drivetrain/driver/wheel_commands` and publishes the existing
-`/drivetrain/telemetry/*` hardware-style topics. Rover Control relays these to
-`/telemetry/drivetrain/*`.
+accepts `/drivetrain/driver/wheel_commands` and assembles
+`rover_drivetrain_interfaces/msg/DrivetrainTelemetry` directly on
+`/drivetrain/telemetry/rover` and `/drivetrain/telemetry/gui`. Rover Control
+aggregates the GUI demand lease and tells the selected driver when GUI-rate
+telemetry is wanted. Fields the driver cannot provide remain invalid.
 
 The real driver remains the `rover_drivetrain_control` ROS package. Its package
 name, launch interfaces, and hardware behavior are unchanged by this folder

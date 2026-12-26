@@ -105,18 +105,24 @@ RoverHardwareInterface::on_init(
   if (auto node = get_node()) {
     live_demand_subscriber_ = node->create_subscription<std_msgs::msg::Bool>("/drivetrain/driver/telemetry_live", 10,
       [this](const std_msgs::msg::Bool & msg) { live_demand_ns_.store(msg.data ? steadyNowNs() : 0); });
-    temperature_publisher_ = node->create_publisher<std_msgs::msg::Int32MultiArray>(
-      "/drivetrain/telemetry/temperature_raw", 10);
-    current_publisher_ = node->create_publisher<std_msgs::msg::Int32MultiArray>(
-      "/drivetrain/telemetry/current_raw", 10);
-    fault_publisher_ = node->create_publisher<std_msgs::msg::Int32MultiArray>(
-      "/drivetrain/telemetry/fault_raw", rclcpp::QoS(4).reliable().transient_local());
-    communication_fault_publisher_ = node->create_publisher<std_msgs::msg::Bool>(
-      "/drivetrain/telemetry/communication_fault", rclcpp::QoS(1).reliable().transient_local());
-    safety_fault_publisher_ = node->create_publisher<std_msgs::msg::Bool>(
-      "/drivetrain/telemetry/safety_fault", rclcpp::QoS(1).reliable().transient_local());
-    telemetry_joint_publisher_ = node->create_publisher<sensor_msgs::msg::JointState>(
-      "/drivetrain/telemetry/validated_joint_states", 10);
+    odometry_subscriber_ = node->create_subscription<nav_msgs::msg::Odometry>(
+      "/drivetrain/driver/diff_drive_controller/odom", 10,
+      [this](const nav_msgs::msg::Odometry & msg) {
+        std::lock_guard<std::mutex> lock(telemetry_input_mutex_);
+        telemetry_odometry_ = msg;
+        telemetry_odometry_ns_ = steadyNowNs();
+      });
+    linear_command_subscriber_ = node->create_subscription<geometry_msgs::msg::TwistStamped>(
+      "/drivetrain/driver/diff_drive_controller/cmd_vel", 10,
+      [this](const geometry_msgs::msg::TwistStamped & msg) {
+        std::lock_guard<std::mutex> lock(telemetry_input_mutex_);
+        telemetry_linear_command_ = msg;
+        telemetry_linear_command_ns_ = steadyNowNs();
+      });
+    rover_telemetry_publisher_ = node->create_publisher<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>(
+      "/drivetrain/telemetry/rover", rclcpp::QoS(4).reliable().transient_local());
+    gui_telemetry_publisher_ = node->create_publisher<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>(
+      "/drivetrain/telemetry/gui", 10);
   }
   driver_->setMandatoryExchangesPerCycle(1);  // speed and fault reads alternate
   if (bench_motion_enabled_) {
@@ -131,6 +137,103 @@ RoverHardwareInterface::on_init(
     "This confirms configuration syntax only, not motion readiness.");
 
   return hardware_interface::CallbackReturn::SUCCESS;
+}
+
+void RoverHardwareInterface::publishTelemetry(bool immediate)
+{
+  using M = rover_drivetrain_interfaces::msg::DrivetrainTelemetry;
+  using W = rover_drivetrain_interfaces::msg::WheelTelemetry;
+  if (!rover_telemetry_publisher_) return;
+  const auto node = get_node();
+  if (!node) return;
+  const auto now_ns = steadyNowNs();
+  const auto age_ms = [now_ns](std::int64_t stamp) -> std::uint32_t {
+    if (stamp <= 0) return std::numeric_limits<std::uint32_t>::max();
+    return static_cast<std::uint32_t>(std::min<std::int64_t>((now_ns - stamp) / 1'000'000LL,
+      std::numeric_limits<std::uint32_t>::max()));
+  };
+  constexpr std::int64_t rover_period_ns = 1'000'000'000LL;
+  constexpr std::int64_t gui_period_ns = 100'000'000LL;
+  const bool rover_due = immediate || last_rover_telemetry_ns_ == 0 || now_ns - last_rover_telemetry_ns_ >= rover_period_ns;
+  const auto demand_ns = live_demand_ns_.load();
+  const bool live = demand_ns > 0 && now_ns - demand_ns < 3'000'000'000LL;
+  const bool gui_due = live && (last_gui_telemetry_ns_ == 0 || now_ns - last_gui_telemetry_ns_ >= gui_period_ns);
+  if (!rover_due && !gui_due) return;
+
+  M message;
+  message.stamp = node->now();
+  message.hardware_active = active_;
+  message.safety_fault_valid = telemetry_safety_valid_;
+  message.safety_fault = telemetry_safety_fault_;
+  message.safety_fault_age_ms = telemetry_safety_valid_ ? 0U : std::numeric_limits<std::uint32_t>::max();
+  message.communication_fault_valid = telemetry_communication_valid_;
+  message.communication_fault = telemetry_communication_fault_;
+  message.communication_fault_age_ms = telemetry_communication_valid_ ? 0U : std::numeric_limits<std::uint32_t>::max();
+  {
+    std::lock_guard<std::mutex> lock(telemetry_input_mutex_);
+    message.odometry_age_ms = age_ms(telemetry_odometry_ns_);
+    message.odometry_valid = telemetry_odometry_ns_ > 0 && now_ns - telemetry_odometry_ns_ < 1'500'000'000LL;
+    if (message.odometry_valid) message.odometry = telemetry_odometry_;
+    message.linear_command_age_ms = age_ms(telemetry_linear_command_ns_);
+    message.linear_command_valid = telemetry_linear_command_ns_ > 0 && now_ns - telemetry_linear_command_ns_ < 1'500'000'000LL;
+    if (message.linear_command_valid) message.linear_command = telemetry_linear_command_;
+  }
+  bool all_speeds_valid = true;
+  message.wheel_states.header.stamp = message.stamp;
+  message.commands.header.stamp = message.stamp;
+  for (std::size_t i = 0; i < WHEEL_COUNT; ++i) {
+    const bool speed_valid = raw_speed_state_valid_[i] && now_ns - raw_speed_state_ns_[i] < 1'500'000'000LL;
+    all_speeds_valid = all_speeds_valid && speed_valid;
+    message.wheel_states.name.push_back(wheels_[i].joint_name);
+    message.wheel_states.velocity.push_back(worker_velocities_[i]);
+    W wheel;
+    wheel.joint_name = wheels_[i].joint_name;
+    wheel.bus = "drivetrain";
+    wheel.address = wheels_[i].slave_id;
+    wheel.measured_speed_valid = speed_valid;
+    wheel.measured_speed_age_ms = age_ms(raw_speed_state_ns_[i]);
+    wheel.measured_speed_rad_s = speed_valid ? worker_velocities_[i] :
+      std::numeric_limits<double>::quiet_NaN();
+    wheel.measured_raw_speed_valid = speed_valid;
+    wheel.measured_raw_speed_age_ms = wheel.measured_speed_age_ms;
+    wheel.measured_raw_speed = raw_speed_state_[i];
+    wheel.raw_fault_valid = raw_fault_valid_[i] && now_ns - raw_fault_state_ns_[i] < 1'500'000'000LL;
+    wheel.raw_fault_age_ms = age_ms(raw_fault_state_ns_[i]);
+    wheel.raw_fault = raw_fault_state_[i];
+    wheel.raw_temperature_valid = raw_temperature_valid_[i] && now_ns - raw_temperature_state_ns_[i] < 10'000'000'000LL;
+    wheel.raw_temperature_age_ms = age_ms(raw_temperature_state_ns_[i]);
+    wheel.raw_temperature = raw_temperature_state_[i];
+    wheel.raw_current_valid = raw_current_valid_[i] && now_ns - raw_current_state_ns_[i] < 10'000'000'000LL;
+    wheel.raw_current_age_ms = age_ms(raw_current_state_ns_[i]);
+    wheel.raw_current = raw_current_state_[i];
+    wheel.measured_position_age_ms = std::numeric_limits<std::uint32_t>::max();
+    wheel.commanded_raw_age_ms = std::numeric_limits<std::uint32_t>::max();
+    wheel.raw_voltage_age_ms = std::numeric_limits<std::uint32_t>::max();
+    wheel.comm_state = telemetry_communication_valid_ ?
+      (telemetry_communication_fault_ ? W::COMM_LOST : W::COMM_HEALTHY) : W::COMM_UNKNOWN;
+    if (telemetry_commands_valid_[i]) {
+      wheel.commanded_valid = true;
+      wheel.commanded_age_ms = age_ms(last_command_ns_);
+      wheel.commanded_speed_rad_s = telemetry_commands_[i];
+      message.commands.name.push_back(wheels_[i].joint_name);
+      message.commands.velocity.push_back(telemetry_commands_[i]);
+    }
+    message.wheels.push_back(std::move(wheel));
+  }
+  message.wheel_states_valid = all_speeds_valid;
+  message.wheel_states_age_ms = all_speeds_valid ? 0U : std::numeric_limits<std::uint32_t>::max();
+  if (!all_speeds_valid) message.wheel_states = sensor_msgs::msg::JointState{};
+  message.commands_valid = std::all_of(telemetry_commands_valid_.begin(), telemetry_commands_valid_.end(), [](bool v) { return v; });
+  message.commands_age_ms = message.commands_valid ? age_ms(last_command_ns_) : std::numeric_limits<std::uint32_t>::max();
+  if (!message.commands_valid) message.commands = sensor_msgs::msg::JointState{};
+  if (rover_due) {
+    rover_telemetry_publisher_->publish(message);
+    last_rover_telemetry_ns_ = now_ns;
+  }
+  if (gui_due && gui_telemetry_publisher_) {
+    gui_telemetry_publisher_->publish(message);
+    last_gui_telemetry_ns_ = now_ns;
+  }
 }
 
 hardware_interface::CallbackReturn
@@ -785,6 +888,32 @@ void RoverHardwareInterface::resetInterfaceStorage() noexcept
 
     controller_state_[wheel] =
       Bld305sDriver::ControllerState::UNKNOWN;
+  }
+
+  telemetry_commands_.fill(0.0);
+  telemetry_commands_valid_.fill(false);
+  raw_fault_state_.fill(0);
+  raw_temperature_state_.fill(0);
+  raw_current_state_.fill(0);
+  raw_fault_valid_.fill(false);
+  raw_temperature_valid_.fill(false);
+  raw_current_valid_.fill(false);
+  raw_speed_state_ns_.fill(0);
+  raw_fault_state_ns_.fill(0);
+  raw_temperature_state_ns_.fill(0);
+  raw_current_state_ns_.fill(0);
+  telemetry_safety_fault_ = false;
+  telemetry_safety_valid_ = false;
+  telemetry_communication_fault_ = false;
+  telemetry_communication_valid_ = false;
+  last_rover_telemetry_ns_ = 0;
+  last_gui_telemetry_ns_ = 0;
+  {
+    std::lock_guard<std::mutex> lock(telemetry_input_mutex_);
+    telemetry_odometry_ns_ = 0;
+    telemetry_linear_command_ns_ = 0;
+    telemetry_odometry_ = nav_msgs::msg::Odometry{};
+    telemetry_linear_command_ = geometry_msgs::msg::TwistStamped{};
   }
 
   last_io_heartbeat_ns_.store(

@@ -324,8 +324,11 @@ void testConfigurePublishesReportedFault()
   CHECK(hw.init(p) == CallbackReturn::SUCCESS);
   auto observer = std::make_shared<rclcpp::Node>("bench_fault_observer");
   std::vector<std::int32_t> received;
-  auto sub = observer->create_subscription<std_msgs::msg::Int32MultiArray>("/drivetrain/telemetry/fault_raw",
-    rclcpp::QoS(4).reliable().transient_local(), [&](const std_msgs::msg::Int32MultiArray & message) { received = message.data; });
+  auto sub = observer->create_subscription<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/rover",
+    rclcpp::QoS(4).reliable().transient_local(), [&](const rover_drivetrain_interfaces::msg::DrivetrainTelemetry & message) {
+      if (message.wheels.size() > 0 && message.wheels[0].raw_fault_valid)
+        received = {0, static_cast<std::int32_t>(message.wheels[0].raw_fault)};
+    });
   executor->add_node(observer);
   CHECK(hw.on_configure(lifecycle_state) == CallbackReturn::ERROR);
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);

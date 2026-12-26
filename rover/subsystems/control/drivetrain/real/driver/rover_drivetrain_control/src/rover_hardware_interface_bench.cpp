@@ -280,7 +280,7 @@ CallbackReturn RoverHardwareInterface::benchConfigure()
     std::uint16_t address = 0;
     auto r = driver_->readDriveAddressRaw(wheel.slave_id, address);
     if (!r) {
-      if (communication_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; communication_fault_publisher_->publish(message); }
+      telemetry_communication_fault_ = true; telemetry_communication_valid_ = true; publishTelemetry(true);
       RCLCPP_ERROR(logger(), "Bench configure refused: %s (ID %u) gave no valid drive-address "
         "reply (%s). No reply, a garbled reply, or several drives answering at one address.",
         wheel.joint_name.c_str(), static_cast<unsigned>(wheel.slave_id), describe(r).c_str());
@@ -297,18 +297,18 @@ CallbackReturn RoverHardwareInterface::benchConfigure()
     std::uint16_t fault = 0xFFFF;
     r = driver_->readFaultRaw(wheel.slave_id, fault);
     if (!r) {
-      if (communication_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; communication_fault_publisher_->publish(message); }
+      telemetry_communication_fault_ = true; telemetry_communication_valid_ = true; publishTelemetry(true);
       RCLCPP_ERROR(logger(), "Bench configure refused: %s (ID %u) gave no valid fault-code "
         "reply (%s).", wheel.joint_name.c_str(), static_cast<unsigned>(wheel.slave_id),
         describe(r).c_str());
       closeDriver();
       return CallbackReturn::ERROR;
     }
-    if (fault_publisher_) {
-      std_msgs::msg::Int32MultiArray sample;
-      sample.data = {static_cast<std::int32_t>(&wheel - wheels_.data()), static_cast<std::int32_t>(fault)};
-      fault_publisher_->publish(sample);
-    }
+    const auto wheel_index = static_cast<std::size_t>(&wheel - wheels_.data());
+    raw_fault_state_[wheel_index] = fault;
+    raw_fault_valid_[wheel_index] = true;
+    raw_fault_state_ns_[wheel_index] = steadyNowNs();
+    publishTelemetry(true);
     if (fault != 0) {
       RCLCPP_ERROR(logger(), "Bench configure refused: %s (ID %u) reports fault code %u "
         "(0x0076; see docs/BLD305S_REGISTERS.md).", wheel.joint_name.c_str(),
@@ -318,7 +318,7 @@ CallbackReturn RoverHardwareInterface::benchConfigure()
     }
   }
 
-  if (communication_fault_publisher_) { std_msgs::msg::Bool message; message.data = false; communication_fault_publisher_->publish(message); }
+  telemetry_communication_fault_ = false; telemetry_communication_valid_ = true; publishTelemetry(true);
   bench_configured_ = true;
   RCLCPP_WARN(logger(), "Drivetrain configured: all four drives answered at their own address "
     "with no fault. Nothing has been written. Motion stays locked until activation.");
@@ -344,7 +344,7 @@ CallbackReturn RoverHardwareInterface::benchActivate()
     RCLCPP_ERROR(logger(), "Bench activation refused: not all four drives accepted the initial "
       "stop. Nothing else was written.");
     bench_stop_latched_ = true;
-    if (safety_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; safety_fault_publisher_->publish(message); }
+    telemetry_safety_fault_ = true; telemetry_safety_valid_ = true; publishTelemetry(true);
     return CallbackReturn::ERROR;
   }
 
@@ -374,7 +374,7 @@ CallbackReturn RoverHardwareInterface::benchActivate()
         static_cast<unsigned>(core::BENCH_NEAR_ZERO_MOTOR_RPM), bench_stop_deadline_ms_,
         still_turning.c_str());
       bench_stop_latched_ = true;
-      if (safety_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; safety_fault_publisher_->publish(message); }
+      telemetry_safety_fault_ = true; telemetry_safety_valid_ = true; publishTelemetry(true);
       return CallbackReturn::ERROR;
     }
   }
@@ -421,7 +421,7 @@ CallbackReturn RoverHardwareInterface::benchActivate()
       RCLCPP_ERROR(logger(), "Bench activation refused: %s (ID %u): %s.",
         wheel.joint_name.c_str(), static_cast<unsigned>(wheel.slave_id), failure.c_str());
       bench_stop_latched_ = true;
-      if (safety_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; safety_fault_publisher_->publish(message); }
+      telemetry_safety_fault_ = true; telemetry_safety_valid_ = true; publishTelemetry(true);
       (void)stopAllAndConfirm("activation refused");
       return CallbackReturn::ERROR;
     }
@@ -451,7 +451,7 @@ CallbackReturn RoverHardwareInterface::benchActivate()
   read_blocked_logged_.store(false, std::memory_order_release);
   write_blocked_logged_.store(false, std::memory_order_release);
   active_ = true;
-  if (safety_fault_publisher_) { std_msgs::msg::Bool message; message.data = false; safety_fault_publisher_->publish(message); }
+  telemetry_safety_fault_ = false; telemetry_safety_valid_ = true; publishTelemetry(true);
   if (bench_motion_enabled_) {
     RCLCPP_WARN(logger(), "Bench drivetrain active: cap %.0f motor RPM, %.0f Hz, stop deadline %.0f ms. "
       "Wheels off the ground; someone must hold the power cutoff.", bench_rpm_cap_,
@@ -471,7 +471,7 @@ CallbackReturn RoverHardwareInterface::benchDeactivate()
   }
   bench_stop_latched_ = true;  // no motion commands from here on
   if (!stopAllAndConfirm("deactivate")) {
-    if (safety_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; safety_fault_publisher_->publish(message); }
+    telemetry_safety_fault_ = true; telemetry_safety_valid_ = true; publishTelemetry(true);
     // FAILURE keeps the framework's lifecycle state at active, matching active_.
     RCLCPP_ERROR(logger(), "Deactivation failed: not all four drives accepted the stop "
       "(status 0) within %.0f ms. The hardware stays active with motion latched off: read() and "
@@ -498,7 +498,7 @@ CallbackReturn RoverHardwareInterface::benchShutdown(bool from_error)
       accepted = keepBroadcastingStop(reason);
     }
   }
-  if (!accepted && safety_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; safety_fault_publisher_->publish(message); }
+  if (!accepted) { telemetry_safety_fault_ = true; telemetry_safety_valid_ = true; publishTelemetry(true); }
   if (!accepted && from_error) {
     // Keep the bus open: a repeated on_error, a retry or the destructor can
     // still broadcast stop. Every repeat returns FAILURE until a stop is accepted.
@@ -512,7 +512,7 @@ CallbackReturn RoverHardwareInterface::benchShutdown(bool from_error)
 
 ReturnType RoverHardwareInterface::benchSafetyStop(const std::string & reason)
 {
-  if (safety_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; safety_fault_publisher_->publish(message); }
+  telemetry_safety_fault_ = true; telemetry_safety_valid_ = true; publishTelemetry(true);
   bench_stop_latched_ = true;
   (void)stopAllAndConfirm(reason);
   return ReturnType::ERROR;
@@ -621,7 +621,7 @@ ReturnType RoverHardwareInterface::benchRead()
   std::array<std::uint8_t, WHEEL_COUNT> ids{};
   for (std::size_t w = 0; w < WHEEL_COUNT; ++w) ids[w] = wheels_[w].slave_id;
   if (!driver_->beginCycle(ids)) {
-    if (communication_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; communication_fault_publisher_->publish(message); }
+    telemetry_communication_fault_ = true; telemetry_communication_valid_ = true; publishTelemetry(true);
     return benchSafetyStop("could not start a bus cycle");
   }
   bench_cycle_open_ = true;
@@ -644,6 +644,7 @@ ReturnType RoverHardwareInterface::benchRead()
       if (ok) {
         raw_speed_state_[w] = raw;
         raw_speed_state_valid_[w] = true;
+        raw_speed_state_ns_[w] = steadyNowNs();
         worker_velocities_[w] = core::benchWheelSpeedFromRaw(
           raw, wheel.gear_ratio, wheel.mirrored, bench_last_motion_direction_[w]);
         // Reads run before this cycle's writes, so any read in a later cycle
@@ -661,10 +662,12 @@ ReturnType RoverHardwareInterface::benchRead()
     } else {
       const bool ok = static_cast<bool>(driver_->readFaultRaw(wheel.slave_id, raw));
       core::recordPoll(bench_fault_freshness_[w], ok, steadyNowNs());
-      if (ok && fault_publisher_) {
-        std_msgs::msg::Int32MultiArray sample;
-        sample.data = {static_cast<std::int32_t>(w), static_cast<std::int32_t>(raw)};
-        fault_publisher_->publish(sample);
+      if (ok) {
+        const bool changed = !raw_fault_valid_[w] || raw_fault_state_[w] != raw;
+        raw_fault_state_[w] = raw;
+        raw_fault_valid_[w] = true;
+        raw_fault_state_ns_[w] = steadyNowNs();
+        if (changed) publishTelemetry(true);
       }
       if (ok && raw != 0) {
         return benchSafetyStop(wheel.joint_name + " (ID " + std::to_string(wheel.slave_id) +
@@ -687,26 +690,17 @@ ReturnType RoverHardwareInterface::benchRead()
     const std::string wheel = wheels_[w].joint_name + " (ID " +
       std::to_string(wheels_[w].slave_id) + ")";
     if (core::pollsStale(bench_fault_freshness_[w], now, bench_poll_stale_after_ns_)) {
-      if (communication_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; communication_fault_publisher_->publish(message); }
+      telemetry_communication_fault_ = true; telemetry_communication_valid_ = true; publishTelemetry(true);
       return benchSafetyStop(wheel + " fault code not confirmed: " +
         staleness(bench_fault_freshness_[w]));
     }
     if (core::pollsStale(bench_speed_freshness_[w], now, bench_poll_stale_after_ns_)) {
-      if (communication_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; communication_fault_publisher_->publish(message); }
+      telemetry_communication_fault_ = true; telemetry_communication_valid_ = true; publishTelemetry(true);
       return benchSafetyStop("speed feedback lost on " + wheel + ": " +
         staleness(bench_speed_freshness_[w]));
     }
   }
-  if (speed_cycle && telemetry_joint_publisher_ &&
-      std::all_of(raw_speed_state_valid_.begin(), raw_speed_state_valid_.end(), [](bool valid) { return valid; })) {
-    sensor_msgs::msg::JointState sample;
-    sample.header.stamp = get_clock()->now();
-    for (std::size_t w = 0; w < WHEEL_COUNT; ++w) {
-      sample.name.push_back(wheels_[w].joint_name);
-      sample.velocity.push_back(worker_velocities_[w]);
-    }
-    telemetry_joint_publisher_->publish(sample);
-  }
+  publishTelemetry();
   return ReturnType::OK;
 }
 
@@ -728,7 +722,7 @@ ReturnType RoverHardwareInterface::benchWrite()
     std::array<std::uint8_t, WHEEL_COUNT> ids{};
     for (std::size_t w = 0; w < WHEEL_COUNT; ++w) ids[w] = wheels_[w].slave_id;
     if (!driver_->beginCycle(ids)) {
-      if (communication_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; communication_fault_publisher_->publish(message); }
+      telemetry_communication_fault_ = true; telemetry_communication_valid_ = true; publishTelemetry(true);
       return benchSafetyStop("could not start a bus cycle");
     }
     bench_cycle_open_ = true;
@@ -744,6 +738,8 @@ ReturnType RoverHardwareInterface::benchWrite()
     }
 #endif
     const auto & wheel = wheels_[w];
+    telemetry_commands_[w] = worker_commands_[w];
+    telemetry_commands_valid_[w] = true;
     const double cap = std::min(bench_rpm_cap_, wheel.motor_rpm_limit);
     const auto target = core::benchMotorCommand(
       worker_commands_[w], wheel.gear_ratio, wheel.mirrored, cap);
@@ -795,13 +791,15 @@ ReturnType RoverHardwareInterface::benchWrite()
     // No NaN when telemetry turns invalid (2 missed cycles): the velocity stays
     // at its last good value, and the third miss or a stale poll stops all four.
     if (communication_state_[w] == Bld305sDriver::CommunicationState::LOST) {
-      if (communication_fault_publisher_) { std_msgs::msg::Bool message; message.data = true; communication_fault_publisher_->publish(message); }
+      telemetry_communication_fault_ = true; telemetry_communication_valid_ = true; publishTelemetry(true);
       return benchSafetyStop(wheels_[w].joint_name + " (ID " + std::to_string(id) + ") lost");
     }
   }
-  if (communication_fault_publisher_ && std::all_of(communication_state_.begin(), communication_state_.end(),
+  if (std::all_of(communication_state_.begin(), communication_state_.end(),
       [](auto state) { return state == Bld305sDriver::CommunicationState::HEALTHY; })) {
-    std_msgs::msg::Bool message; message.data = false; communication_fault_publisher_->publish(message);
+    const bool was_faulted = telemetry_communication_fault_;
+    telemetry_communication_fault_ = false; telemetry_communication_valid_ = true;
+    if (was_faulted) publishTelemetry(true);
   }
   // Poll one optional temperature or current register when the
   // remaining cycle budget covers the response timeout plus a small wire margin.
@@ -810,22 +808,21 @@ ReturnType RoverHardwareInterface::benchWrite()
   const auto period_ns = static_cast<std::int64_t>(1e9 / timing_.update_hz);
   const auto reserve_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
     bus_config_.response_timeout).count() + 5000000;
-  if (temperature_publisher_ && current_publisher_ && !urgent_stop_.load() && telemetry_now >= next_temperature_poll_ns_ &&
+  if (rover_telemetry_publisher_ && !urgent_stop_.load() && telemetry_now >= next_temperature_poll_ns_ &&
       telemetry_now - worker_cycle_started_ns_ + reserve_ns < period_ns) {
     std::uint16_t raw = 0;
     const auto wheel = temperature_wheel_;
     const bool ok = poll_current_ ? static_cast<bool>(driver_->readCurrentRaw(wheels_[wheel].slave_id, raw)) :
       static_cast<bool>(driver_->readTemperatureRaw(wheels_[wheel].slave_id, raw));
-    std_msgs::msg::Int32MultiArray sample;
-    sample.data = {static_cast<std::int32_t>(wheel), ok ? static_cast<std::int32_t>(raw) : -1};
-    if (poll_current_) current_publisher_->publish(sample);
-    else temperature_publisher_->publish(sample);
+    if (ok && poll_current_) { raw_current_state_[wheel] = raw; raw_current_valid_[wheel] = true; raw_current_state_ns_[wheel] = steadyNowNs(); }
+    else if (ok) { raw_temperature_state_[wheel] = raw; raw_temperature_valid_[wheel] = true; raw_temperature_state_ns_[wheel] = steadyNowNs(); }
     if (poll_current_) temperature_wheel_ = (wheel + 1) % WHEEL_COUNT;
     poll_current_ = !poll_current_;
     const auto demand_ns = live_demand_ns_.load();
     const bool live = demand_ns > 0 && steadyNowNs() - demand_ns < 3000000000LL;
     next_temperature_poll_ns_ = steadyNowNs() + (live ? 125000000LL : 1000000000LL);
   }
+  publishTelemetry();
   return ReturnType::OK;
 }
 

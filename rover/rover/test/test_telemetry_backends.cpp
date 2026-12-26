@@ -4,7 +4,6 @@
 #include <gtest/gtest.h>
 #include <rclcpp/rclcpp.hpp>
 #include "../src/telemetry/drive/live_demand.hpp"
-#include "../src/telemetry/drive/aggregate_streams.hpp"
 #include "../src/telemetry/arm/backend.hpp"
 #include "../src/telemetry/recovery_snapshot.hpp"
 
@@ -112,18 +111,22 @@ TEST(TelemetryBackends, DriveDemandCombinesViewersAndExpiresLeases)
   int argc = 0; rclcpp::init(argc, nullptr);
   auto node = std::make_shared<rclcpp::Node>("drive_demand_test");
   rover::telemetry::drive::LiveDemand demand(*node);
-  rover::telemetry::drive::AggregateStreams streams(*node);
   auto requests = node->create_publisher<telemetry_interfaces::msg::DriveTelemetryDemand>("/telemetry/drivetrain/demand", 10);
-  auto source = node->create_publisher<sensor_msgs::msg::JointState>("/drivetrain/telemetry/joint_states", 10);
+  auto source = node->create_publisher<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/gui", 10);
   int live_count = 0; bool active = false;
   auto live = node->create_subscription<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/gui", 10,
     [&](const rover_drivetrain_interfaces::msg::DrivetrainTelemetry &) { ++live_count; });
   auto state = node->create_subscription<std_msgs::msg::Bool>("/drivetrain/driver/telemetry_live", 10,
     [&](const std_msgs::msg::Bool & msg) { active = msg.data; });
+  auto last_gui_publish = std::chrono::steady_clock::time_point{};
   auto pump = [&](std::chrono::milliseconds duration) {
     const auto until = std::chrono::steady_clock::now() + duration;
     while (std::chrono::steady_clock::now() < until) {
-      sensor_msgs::msg::JointState msg; msg.name = {"wheel"}; msg.velocity = {1}; source->publish(msg);
+      const auto now = std::chrono::steady_clock::now();
+      if (active && (last_gui_publish == std::chrono::steady_clock::time_point{} || now - last_gui_publish >= 100ms)) {
+        source->publish(rover_drivetrain_interfaces::msg::DrivetrainTelemetry{});
+        last_gui_publish = now;
+      }
       rclcpp::spin_some(node); std::this_thread::sleep_for(10ms);
     }
   };

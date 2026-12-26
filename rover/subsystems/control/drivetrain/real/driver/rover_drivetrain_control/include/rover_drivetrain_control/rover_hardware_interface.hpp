@@ -16,6 +16,9 @@
 #include <std_msgs/msg/int32_multi_array.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
+#include <geometry_msgs/msg/twist_stamped.hpp>
+#include <nav_msgs/msg/odometry.hpp>
+#include <rover_drivetrain_interfaces/msg/drivetrain_telemetry.hpp>
 
 #include <array>
 #include <atomic>
@@ -134,6 +137,7 @@ private:
   [[nodiscard]] static std::int64_t steadyNowNs() noexcept;
   void resetInterfaceStorage() noexcept;
   void closeDriver() noexcept;
+  void publishTelemetry(bool immediate = false);
 
   hardware_interface::HardwareInfo hardware_info_{};
 
@@ -161,17 +165,28 @@ private:
 
   std::array<std::uint16_t, WHEEL_COUNT> raw_speed_state_{};
   std::array<bool, WHEEL_COUNT> raw_speed_state_valid_{};
-  rclcpp::Publisher<std_msgs::msg::Int32MultiArray>::SharedPtr temperature_publisher_;
-  rclcpp::Publisher<std_msgs::msg::Int32MultiArray>::SharedPtr current_publisher_;
-  rclcpp::Publisher<std_msgs::msg::Int32MultiArray>::SharedPtr fault_publisher_;
-  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr communication_fault_publisher_;
-  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr safety_fault_publisher_;
-  rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr telemetry_joint_publisher_;
+  std::array<std::int64_t, WHEEL_COUNT> raw_speed_state_ns_{}, raw_fault_state_ns_{};
+  std::array<std::int64_t, WHEEL_COUNT> raw_temperature_state_ns_{}, raw_current_state_ns_{};
+  rclcpp::Publisher<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>::SharedPtr rover_telemetry_publisher_;
+  rclcpp::Publisher<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>::SharedPtr gui_telemetry_publisher_;
+  std::array<double, WHEEL_COUNT> telemetry_commands_{};
+  std::array<bool, WHEEL_COUNT> telemetry_commands_valid_{};
+  std::array<std::uint16_t, WHEEL_COUNT> raw_fault_state_{}, raw_temperature_state_{}, raw_current_state_{};
+  std::array<bool, WHEEL_COUNT> raw_fault_valid_{}, raw_temperature_valid_{}, raw_current_valid_{};
+  bool telemetry_safety_fault_{false}, telemetry_safety_valid_{false};
+  bool telemetry_communication_fault_{false}, telemetry_communication_valid_{false};
+  std::int64_t last_rover_telemetry_ns_{0}, last_gui_telemetry_ns_{0};
   std::size_t temperature_wheel_{0};
   bool poll_current_{false};
   std::int64_t next_temperature_poll_ns_{0};
   std::atomic<std::int64_t> live_demand_ns_{0};
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr live_demand_subscriber_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odometry_subscriber_;
+  rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr linear_command_subscriber_;
+  std::mutex telemetry_input_mutex_;
+  nav_msgs::msg::Odometry telemetry_odometry_{};
+  geometry_msgs::msg::TwistStamped telemetry_linear_command_{};
+  std::int64_t telemetry_odometry_ns_{0}, telemetry_linear_command_ns_{0};
 
   std::array<Bld305sDriver::CommunicationState, WHEEL_COUNT>
     communication_state_{};

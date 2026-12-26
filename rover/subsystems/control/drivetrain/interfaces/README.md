@@ -27,6 +27,9 @@ tool write to a drive outside `ros2_control`.
   `/drivetrain/telemetry/rover` provides 1 Hz monitoring and immediate fault or
   safety updates. `/drivetrain/telemetry/gui` provides live data while DRIVE is
   displayed, up to 10 Hz subject to bus load. Neither topic accepts commands.
+  The selected mock or real driver assembles and publishes both messages;
+  Rover only aggregates GUI demand leases and publishes the driver's live-rate
+  request. Unsupported fields stay invalid.
 
 ## Service
 
@@ -39,5 +42,6 @@ tool write to a drive outside `ros2_control`.
   the same `drivetrain` value. The old `left`/`right` bus names are no longer valid.
 
 The production aggregate topics are separate from the opt-in diagnostics node's
-private probe output. Wheel position remains invalid until a verified source is
-available; no value is inferred from speed.
+private `~/telemetry` probe output, which serves workshop register reads only.
+Wheel position remains invalid until a verified source is available; no value
+is inferred from speed.

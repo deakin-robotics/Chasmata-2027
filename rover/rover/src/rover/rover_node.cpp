@@ -72,12 +72,6 @@ RoverNode::RoverNode(std::unique_ptr<DriveBackend> drive_backend, const rclcpp::
     arm_backend == "real", drive_telemetry_backend == "real");
   recovery_snapshot_ = std::make_unique<telemetry::RecoverySnapshot>(*this);
   drive_live_demand_ = std::make_unique<telemetry::drive::LiveDemand>(*this);
-  if (drive_telemetry_backend != "disabled") {
-    drive_aggregate_streams_ = std::make_unique<telemetry::drive::AggregateStreams>(*this,
-      drive_telemetry_backend == "real", get_parameter("drive_wheel_radius").as_double(),
-      get_parameter("drive_wheel_separation").as_double(),
-      [this] { return drive_backend_->confirmed_mode_valid() ? drive_mode_ : std::string{}; });
-  }
 
   const auto retained = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
   fma_publisher_ = create_publisher<telemetry_interfaces::msg::FmaState>("/fma/state", retained);

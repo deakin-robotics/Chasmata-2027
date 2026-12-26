@@ -12,8 +12,10 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(ecam_alerts REQUIRED)
+find_package(geometry_msgs REQUIRED)
 find_package(hardware_interface REQUIRED)
 find_package(pluginlib REQUIRED)
+find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
 find_package(rover_drivetrain_interfaces REQUIRED)
@@ -40,7 +42,7 @@ target_include_directories(${PROJECT_NAME} PUBLIC
 # Jazzy ament_target_dependencies uses the PLAIN target_link_libraries signature
 # internally. Avoid mixing with keyword PRIVATE/PUBLIC on this same target.
 ament_target_dependencies(${PROJECT_NAME}
-  hardware_interface pluginlib rclcpp rclcpp_lifecycle sensor_msgs std_msgs)
+  geometry_msgs hardware_interface nav_msgs pluginlib rclcpp rclcpp_lifecycle rover_drivetrain_interfaces sensor_msgs std_msgs)
 target_link_libraries(${PROJECT_NAME}
   ${PROJECT_NAME}_core
   PkgConfig::LIBMODBUS)
@@ -78,7 +80,7 @@ install(FILES README.md DESTINATION share/${PROJECT_NAME})
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_include_directories(include)
-ament_export_dependencies(ecam_alerts hardware_interface pluginlib rclcpp rclcpp_lifecycle sensor_msgs std_msgs)
+ament_export_dependencies(ecam_alerts geometry_msgs hardware_interface nav_msgs pluginlib rclcpp rclcpp_lifecycle rover_drivetrain_interfaces sensor_msgs std_msgs)
 
 if(BUILD_TESTING)
   enable_testing()
@@ -97,7 +99,7 @@ if(BUILD_TESTING)
   # One serial configuration must accept all four wheels without per-side buses.
   add_executable(test_hardware_configuration test/test_hardware_configuration.cpp)
   ament_target_dependencies(test_hardware_configuration
-    hardware_interface rclcpp rclcpp_lifecycle sensor_msgs std_msgs)
+    geometry_msgs hardware_interface nav_msgs rclcpp rclcpp_lifecycle rover_drivetrain_interfaces sensor_msgs std_msgs)
   target_link_libraries(test_hardware_configuration ${PROJECT_NAME})
   add_test(NAME drivetrain_hardware_configuration COMMAND test_hardware_configuration)
 
@@ -109,7 +111,7 @@ if(BUILD_TESTING)
   target_compile_definitions(test_bench_motion PRIVATE DRIVETRAIN_DIRECT_CYCLE_TEST)
   target_include_directories(test_bench_motion PRIVATE include ${LIBMODBUS_INCLUDE_DIRS})
   ament_target_dependencies(test_bench_motion
-    hardware_interface pluginlib rclcpp rclcpp_lifecycle sensor_msgs std_msgs)
+    geometry_msgs hardware_interface nav_msgs pluginlib rclcpp rclcpp_lifecycle rover_drivetrain_interfaces sensor_msgs std_msgs)
   target_link_libraries(test_bench_motion ${PROJECT_NAME}_core)
   add_test(NAME drivetrain_bench_motion COMMAND test_bench_motion)
 
@@ -120,7 +122,7 @@ if(BUILD_TESTING)
   target_compile_definitions(test_bench_worker PRIVATE DRIVETRAIN_ASYNC_WORKER_TEST)
   target_compile_options(test_bench_worker PRIVATE -Wno-unused-function)
   target_include_directories(test_bench_worker PRIVATE include ${LIBMODBUS_INCLUDE_DIRS})
-  ament_target_dependencies(test_bench_worker hardware_interface pluginlib rclcpp rclcpp_lifecycle sensor_msgs std_msgs)
+  ament_target_dependencies(test_bench_worker geometry_msgs hardware_interface nav_msgs pluginlib rclcpp rclcpp_lifecycle rover_drivetrain_interfaces sensor_msgs std_msgs)
   target_link_libraries(test_bench_worker ${PROJECT_NAME}_core)
   add_test(NAME drivetrain_background_worker COMMAND test_bench_worker)
 
@@ -131,7 +133,7 @@ if(BUILD_TESTING)
   target_compile_definitions(test_production_worker PRIVATE DRIVETRAIN_ASYNC_WORKER_TEST DRIVETRAIN_PRODUCTION_WORKER_TEST)
   target_compile_options(test_production_worker PRIVATE -Wno-unused-function)
   target_include_directories(test_production_worker PRIVATE include ${LIBMODBUS_INCLUDE_DIRS})
-  ament_target_dependencies(test_production_worker hardware_interface pluginlib rclcpp rclcpp_lifecycle sensor_msgs std_msgs)
+  ament_target_dependencies(test_production_worker geometry_msgs hardware_interface nav_msgs pluginlib rclcpp rclcpp_lifecycle rover_drivetrain_interfaces sensor_msgs std_msgs)
   target_link_libraries(test_production_worker ${PROJECT_NAME}_core)
   add_test(NAME drivetrain_normal_timing_refusal COMMAND test_production_worker)
 

@@ -14,11 +14,9 @@ TEST(FaultMonitor, PublishesAndClearsOnlyTheAffectedFaults)
   rclcpp::init(argc, nullptr);
   auto node = std::make_shared<rclcpp::Node>("fault_monitor_test");
   rover::telemetry::FaultMonitor monitor(*node, true, true, false, true, true);
-  auto drive = node->create_publisher<std_msgs::msg::Int32MultiArray>("/drivetrain/telemetry/fault_raw", rclcpp::QoS(4).reliable().transient_local());
+  auto drive = node->create_publisher<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/rover", 10);
   auto arm = node->create_publisher<arm_interfaces::msg::MotorStat2>("/telemetry/arm/motor_detail", 10);
   auto planner = node->create_publisher<telemetry_interfaces::msg::ArmMoveItStatus>("/arm/ik/status", 10);
-  auto communication = node->create_publisher<std_msgs::msg::Bool>("/drivetrain/telemetry/communication_fault", rclcpp::QoS(1).reliable().transient_local());
-  auto safety = node->create_publisher<std_msgs::msg::Bool>("/drivetrain/telemetry/safety_fault", rclcpp::QoS(1).reliable().transient_local());
   auto estop = node->create_publisher<std_msgs::msg::Bool>("/estop", 10);
   auto arm_status = node->create_publisher<telemetry_interfaces::msg::ArmControlStatus>("/telemetry/arm/status", 10);
   auto arm_joints = node->create_publisher<sensor_msgs::msg::JointState>("/telemetry/arm/joint_states", 10);
@@ -36,17 +34,19 @@ TEST(FaultMonitor, PublishesAndClearsOnlyTheAffectedFaults)
     }
     return predicate();
   };
-  std_msgs::msg::Int32MultiArray first; first.data = {0, 1};
-  ASSERT_TRUE(wait([&] { drive->publish(first); }, [&] { return has("DRIVE_FL_MOTOR_FAULT") && has("DRIVE_FL_OVERCURRENT") && has("DRIVE_DRIVETRAIN_FAULT"); }));
-  std_msgs::msg::Int32MultiArray second; second.data = {1, 2};
-  ASSERT_TRUE(wait([&] { drive->publish(second); }, [&] { return has("DRIVE_RL_MOTOR_FAULT") && has("DRIVE_RL_OVERTEMPERATURE"); }));
-  std_msgs::msg::Int32MultiArray unknown; unknown.data = {1, -1};
-  for (int i = 0; i < 5; ++i) { drive->publish(unknown); rclcpp::spin_some(node); std::this_thread::sleep_for(20ms); }
+  rover_drivetrain_interfaces::msg::DrivetrainTelemetry drive_state;
+  drive_state.wheels.resize(4);
+  drive_state.wheels[0].raw_fault_valid = true; drive_state.wheels[0].raw_fault = 1;
+  ASSERT_TRUE(wait([&] { drive->publish(drive_state); }, [&] { return has("DRIVE_FL_MOTOR_FAULT") && has("DRIVE_FL_OVERCURRENT") && has("DRIVE_DRIVETRAIN_FAULT"); }));
+  drive_state.wheels[1].raw_fault_valid = true; drive_state.wheels[1].raw_fault = 2;
+  ASSERT_TRUE(wait([&] { drive->publish(drive_state); }, [&] { return has("DRIVE_RL_MOTOR_FAULT") && has("DRIVE_RL_OVERTEMPERATURE"); }));
+  drive_state.wheels[1].raw_fault_valid = false;
+  for (int i = 0; i < 5; ++i) { drive->publish(drive_state); rclcpp::spin_some(node); std::this_thread::sleep_for(20ms); }
   EXPECT_TRUE(has("DRIVE_RL_MOTOR_FAULT"));
-  first.data[1] = 0;
-  ASSERT_TRUE(wait([&] { drive->publish(first); }, [&] { return !has("DRIVE_FL_MOTOR_FAULT") && has("DRIVE_DRIVETRAIN_FAULT"); }));
-  second.data[1] = 0;
-  ASSERT_TRUE(wait([&] { drive->publish(second); }, [&] { return !has("DRIVE_DRIVETRAIN_FAULT"); }));
+  drive_state.wheels[0].raw_fault = 0;
+  ASSERT_TRUE(wait([&] { drive->publish(drive_state); }, [&] { return !has("DRIVE_FL_MOTOR_FAULT") && has("DRIVE_DRIVETRAIN_FAULT"); }));
+  drive_state.wheels[1].raw_fault_valid = true; drive_state.wheels[1].raw_fault = 0;
+  ASSERT_TRUE(wait([&] { drive->publish(drive_state); }, [&] { return !has("DRIVE_DRIVETRAIN_FAULT"); }));
   arm_interfaces::msg::MotorStat2 motor; motor.id = 1; motor.fault_bits = 4;
   ASSERT_TRUE(wait([&] { arm->publish(motor); }, [&] { return has("ARM_JOINT_FAULT") && has("ARM_OVERTEMPERATURE"); }));
   motor.id = 2; motor.fault_bits = 1;
@@ -59,13 +59,17 @@ TEST(FaultMonitor, PublishesAndClearsOnlyTheAffectedFaults)
   ASSERT_TRUE(wait([&] { planner->publish(state); }, [&] { return has("ARM_POSITION_REQUEST_FAILED"); }));
   state.state = "SUCCEEDED";
   ASSERT_TRUE(wait([&] { planner->publish(state); }, [&] { return !has("ARM_POSITION_REQUEST_FAILED"); }));
+  drive_state.safety_fault_valid = true; drive_state.safety_fault = true;
+  ASSERT_TRUE(wait([&] { drive->publish(drive_state); }, [&] { return has("DRIVE_DRIVETRAIN_FAULT"); }));
+  drive_state.communication_fault_valid = true; drive_state.communication_fault = true;
+  ASSERT_TRUE(wait([&] { drive->publish(drive_state); }, [&] { return has("DRIVE_RS485_FAULT"); }));
   std_msgs::msg::Bool flag; flag.data = true;
-  ASSERT_TRUE(wait([&] { safety->publish(flag); }, [&] { return has("DRIVE_DRIVETRAIN_FAULT"); }));
-  ASSERT_TRUE(wait([&] { communication->publish(flag); }, [&] { return has("DRIVE_RS485_FAULT"); }));
   ASSERT_TRUE(wait([&] { estop->publish(flag); }, [&] { return has("SYSTEM_ESTOP_ACTIVE"); }));
   flag.data = false;
-  ASSERT_TRUE(wait([&] { safety->publish(flag); }, [&] { return !has("DRIVE_DRIVETRAIN_FAULT"); }));
-  ASSERT_TRUE(wait([&] { communication->publish(flag); }, [&] { return !has("DRIVE_RS485_FAULT"); }));
+  drive_state.safety_fault = false;
+  ASSERT_TRUE(wait([&] { drive->publish(drive_state); }, [&] { return !has("DRIVE_DRIVETRAIN_FAULT"); }));
+  drive_state.communication_fault = false;
+  ASSERT_TRUE(wait([&] { drive->publish(drive_state); }, [&] { return !has("DRIVE_RS485_FAULT"); }));
   ASSERT_TRUE(wait([&] { estop->publish(flag); }, [&] { return !has("SYSTEM_ESTOP_ACTIVE"); }));
   telemetry_interfaces::msg::ArmControlStatus status;
   status.reason = "latched: CAN error frame"; status.motion_inhibited = true;
