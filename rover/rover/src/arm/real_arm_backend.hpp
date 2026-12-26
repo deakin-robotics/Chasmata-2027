@@ -42,7 +42,7 @@ private:
   using ClientGoal = rclcpp_action::ClientGoalHandle<Trajectory>;
   enum class Transition { idle, preparing, handoff, verify, manual_ack };
   void on_status(const Status & status);
-  void on_joy(const sensor_msgs::msg::Joy & joy);
+  void on_joy(const sensor_msgs::msg::Joy & joy) override;
   void on_lock(bool locked);
   void send(bool neutral, bool wrist_only = false);
   bool valid_configuration() const;
@@ -64,7 +64,6 @@ private:
   rclcpp::Publisher<std_msgs::msg::UInt64>::SharedPtr lease_;
   rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr orientation_publisher_;
   rclcpp::Subscription<Status>::SharedPtr status_sub_;
-  rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr joy_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr lock_sub_;
   rclcpp::Client<Handoff>::SharedPtr handoff_;
   rclcpp::Client<List>::SharedPtr controllers_;

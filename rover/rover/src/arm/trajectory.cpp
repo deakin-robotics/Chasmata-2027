@@ -88,21 +88,13 @@ void MockArmBackend::execute_trajectory(const std::shared_ptr<GoalHandleTrajecto
   }
   if (previous_time <= 0.0) { abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL, "The trajectory must have a positive duration."); return; }
   auto result = std::make_shared<FollowJointTrajectory::Result>();
-  JointSimulator::JointValues previous_positions;
+  std::map<std::string, double> previous_positions;
   {
-    std::lock_guard<std::recursive_mutex> joints_lock(joints_mutex_);
-    previous_positions = joints_.positions();
+    std::lock_guard<std::mutex> joints_lock(joints_mutex_);
+    previous_positions = positions_;
   }
   std::vector<double> previous;
   for (const auto & name : names) previous.push_back(previous_positions.at(name));
-  const auto stop_joints = [this, &names]() {
-    std::lock_guard<std::recursive_mutex> joints_lock(joints_mutex_);
-    const auto positions = joints_.positions();
-    JointSimulator::JointValues executed_positions;
-    for (const auto & name : names) executed_positions[name] = positions.at(name);
-    joints_.set_actual_positions(executed_positions);
-    publish_joint_state();
-  };
   const auto started = std::chrono::steady_clock::now();
   double previous_point = 0.0;
   for (const auto & point : trajectory.points) {
@@ -110,10 +102,10 @@ void MockArmBackend::execute_trajectory(const std::shared_ptr<GoalHandleTrajecto
     const auto segment = target_time - previous_point;
     while (true) {
       if (stopping_ || !rclcpp::ok(node_.get_node_base_interface()->get_context())) return;
-      if (goal_handle->is_canceling()) { stop_joints(); result->error_code = FollowJointTrajectory::Result::INVALID_GOAL; result->error_string = "The trajectory was cancelled during execution."; goal_handle->canceled(result); return; }
+      if (goal_handle->is_canceling()) { result->error_code = FollowJointTrajectory::Result::INVALID_GOAL; result->error_string = "The trajectory was cancelled during execution."; goal_handle->canceled(result); return; }
       const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
       const auto fraction = segment <= 0.0 ? 1.0 : std::clamp((elapsed - previous_point) / segment, 0.0, 1.0);
-      JointSimulator::JointValues values, velocities;
+      std::map<std::string, double> values, velocities;
       std::vector<double> actual;
       for (size_t index = 0; index < names.size(); ++index) {
         const auto value = previous[index] + (point.positions[index] - previous[index]) * fraction;
@@ -122,9 +114,7 @@ void MockArmBackend::execute_trajectory(const std::shared_ptr<GoalHandleTrajecto
         actual.push_back(value);
       }
       {
-        std::lock_guard<std::recursive_mutex> joints_lock(joints_mutex_);
-        joints_.set_actual_positions(values, velocities);
-        publish_joint_state();
+        publish_joint_command(values);
       }
       auto feedback = std::make_shared<FollowJointTrajectory::Feedback>();
       feedback->joint_names = names;
@@ -140,7 +130,6 @@ void MockArmBackend::execute_trajectory(const std::shared_ptr<GoalHandleTrajecto
     previous.assign(point.positions.begin(), point.positions.end());
   }
   if (stopping_ || !rclcpp::ok(node_.get_node_base_interface()->get_context())) return;
-  stop_joints();
   result->error_code = FollowJointTrajectory::Result::SUCCESSFUL;
   goal_handle->succeed(result);
 }

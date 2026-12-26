@@ -89,6 +89,8 @@ RoverNode::RoverNode(std::unique_ptr<DriveBackend> drive_backend, const rclcpp::
 
   subscriptions_.push_back(create_subscription<sensor_msgs::msg::Joy>("/drive/joy", 10,
     [this](sensor_msgs::msg::Joy::SharedPtr message) { on_drive_joy(*message); }));
+  subscriptions_.push_back(create_subscription<sensor_msgs::msg::Joy>("/arm/joy", 10,
+    [this](sensor_msgs::msg::Joy::SharedPtr message) { on_arm_joy(*message); }));
   subscriptions_.push_back(create_subscription<std_msgs::msg::String>("/fma/drive/request", 10,
     [this](std_msgs::msg::String::SharedPtr message) { request_mode("drive", message->data); }));
   subscriptions_.push_back(create_subscription<std_msgs::msg::String>("/fma/arm/request", 10,
@@ -133,4 +135,13 @@ void rover::RoverNode::on_drive_joy(const sensor_msgs::msg::Joy & message)
   }
   if (std::any_of(message.buttons.begin(), message.buttons.end(), [](int32_t value) { return value != 0 && value != 1; })) return;
   drive_backend_->on_joy(message);
+}
+
+void rover::RoverNode::on_arm_joy(const sensor_msgs::msg::Joy & message)
+{
+  if (message.axes.size() <= 9) return;
+  for (const auto axis : message.axes) if (!std::isfinite(axis) || axis < -1.0 || axis > 1.0) return;
+  if (message.axes[8] < 0.0 || message.axes[9] < 0.0) return;
+  if (std::any_of(message.buttons.begin(), message.buttons.end(), [](int32_t value) { return value != 0 && value != 1; })) return;
+  arm_backend_->on_joy(message);
 }

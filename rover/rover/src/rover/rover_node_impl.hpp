@@ -29,7 +29,6 @@
 #include <telemetry_interfaces/msg/fma_mode_state.hpp>
 #include <telemetry_interfaces/msg/fma_state.hpp>
 
-#include "rover/joint_simulator.hpp"
 #include "rover/drive_backend.hpp"
 #include "rover/arm_backend.hpp"
 #include "rover/rover_node.hpp"
@@ -55,6 +54,7 @@ private:
   void request_gimbal(const std::string & raw);
   std::chrono::steady_clock::time_point due_time() const;
   void on_drive_joy(const sensor_msgs::msg::Joy & message);
+  void on_arm_joy(const sensor_msgs::msg::Joy & message);
   void tick();
   void publish_fma();
   telemetry_interfaces::msg::FmaModeState mode_state(const std::string & subsystem, const std::string & confirmed) const;

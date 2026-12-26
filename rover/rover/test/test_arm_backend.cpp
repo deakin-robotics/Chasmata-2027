@@ -12,6 +12,7 @@
 #include <map>
 #include <telemetry_interfaces/msg/fma_state.hpp>
 #include "rover/rover_node.hpp"
+#include <arm_mock_driver/arm_mock_driver.hpp>
 
 using namespace std::chrono_literals;
 
@@ -27,6 +28,8 @@ TEST_F(ArmBackendSelection, MockSelectionCreatesSimulatorEndpoints)
   rclcpp::NodeOptions options;
   options.parameter_overrides({rclcpp::Parameter("arm_backend", "mock")});
   auto node = rover::make_rover_node(options);
+  auto driver = std::make_shared<arm_mock_driver::ArmMockDriver>();
+  EXPECT_EQ(driver->count_subscribers("/arm/joint_commands"), 1u);
   auto client = std::make_shared<rclcpp::Node>("mock_backend_test_client");
   auto action = rclcpp_action::create_client<control_msgs::action::FollowJointTrajectory>(client,
     "/arm_controller/follow_joint_trajectory");

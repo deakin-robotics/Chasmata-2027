@@ -11,6 +11,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 find_package(ament_cmake REQUIRED)
+find_package(arm_mock_driver REQUIRED)
 find_package(arm_interfaces REQUIRED)
 find_package(action_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
@@ -47,7 +48,6 @@ add_library(rover_node SHARED
   src/arm/real_arm_backend.cpp
   src/arm/arm_control.cpp
   src/arm/trajectory.cpp)
-target_link_libraries(rover_node rover_simulation)
 target_include_directories(rover_node PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
@@ -84,10 +84,14 @@ if(BUILD_TESTING)
   target_link_libraries(test_joint_simulator rover_simulation)
   ament_add_gtest(test_rover_integration test/test_rover_integration.cpp)
   target_link_libraries(test_rover_integration rover_node)
+  target_link_libraries(test_rover_integration arm_mock_driver_core)
+  target_include_directories(test_rover_integration PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../subsystems/control/arm/mock/driver/include)
   ament_target_dependencies(test_rover_integration
     control_msgs rclcpp rclcpp_action sensor_msgs std_msgs std_srvs telemetry_interfaces)
   ament_add_gtest(test_arm_backend test/test_arm_backend.cpp)
   target_link_libraries(test_arm_backend rover_node)
+  target_link_libraries(test_arm_backend arm_mock_driver_core)
+  target_include_directories(test_arm_backend PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../subsystems/control/arm/mock/driver/include)
   ament_target_dependencies(test_arm_backend control_msgs dcr_arm_driver rclcpp rclcpp_action sensor_msgs std_msgs std_srvs telemetry_interfaces)
   ament_add_gtest(test_position_arm_backend test/test_position_arm_backend.cpp)
   target_link_libraries(test_position_arm_backend rover_node)

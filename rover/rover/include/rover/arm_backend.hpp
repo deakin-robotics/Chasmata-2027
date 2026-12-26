@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <sensor_msgs/msg/joy.hpp>
 
 namespace rover
 {
@@ -13,6 +14,7 @@ public:
   virtual void cancel_mode_request() = 0;
   virtual std::optional<bool> take_mode_result() = 0;
   virtual void tick() = 0;
+  virtual void on_joy(const sensor_msgs::msg::Joy &) {}
   virtual bool confirmed_mode_valid() const { return true; }
   virtual std::optional<std::string> take_mode_update() { return std::nullopt; }
 };

@@ -20,6 +20,7 @@
 #include <telemetry_interfaces/msg/fma_state.hpp>
 #include <telemetry_interfaces/msg/ecam_alert_source_snapshot.hpp>
 #include <trajectory_msgs/msg/joint_trajectory_point.hpp>
+#include <arm_mock_driver/arm_mock_driver.hpp>
 
 #include "rover/rover_node.hpp"
 #include "rover/drive_backend.hpp"
@@ -43,6 +44,7 @@ protected:
   void SetUp() override
   {
     rover_ = make_rover();
+    arm_driver_ = std::make_shared<arm_mock_driver::ArmMockDriver>();
     client_ = std::make_shared<rclcpp::Node>("rover_integration_client");
     command_publisher_ = client_->create_publisher<sensor_msgs::msg::JointState>("/arm/joint_commands", 10);
     joy_publisher_ = client_->create_publisher<sensor_msgs::msg::Joy>("/arm/joy", 10);
@@ -60,6 +62,7 @@ protected:
       [this](std_msgs::msg::Empty::SharedPtr) { ++heartbeats_; });
     trajectory_client_ = rclcpp_action::create_client<Trajectory>(client_, "/arm_controller/follow_joint_trajectory");
     executor_.add_node(rover_);
+    executor_.add_node(arm_driver_);
     executor_.add_node(client_);
     ASSERT_TRUE(wait_for([this] { return !fma_.empty() && !joints_.empty() && heartbeats_ > 0; }, 2s));
     ASSERT_TRUE(trajectory_client_->wait_for_action_server(2s));
@@ -71,6 +74,7 @@ protected:
   {
     executor_.remove_node(client_);
     if (rover_) executor_.remove_node(rover_);
+    if (arm_driver_) executor_.remove_node(arm_driver_);
     client_.reset();
     rover_.reset();
   }
@@ -104,6 +108,7 @@ protected:
 
   rclcpp::executors::SingleThreadedExecutor executor_;
   std::shared_ptr<rclcpp::Node> rover_, client_;
+  std::shared_ptr<arm_mock_driver::ArmMockDriver> arm_driver_;
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr command_publisher_;
   rclcpp::Publisher<sensor_msgs::msg::Joy>::SharedPtr joy_publisher_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr lock_publisher_;

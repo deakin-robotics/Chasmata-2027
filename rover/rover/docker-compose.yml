@@ -43,7 +43,7 @@ services:
         target: /etc/rover/drivetrain
         read_only: true
       - type: bind
-        source: ../subsystems/control/arm/config
+        source: ../subsystems/control/arm/real/driver/config
         target: /etc/rover/arm
         read_only: true
       - /dev:/dev

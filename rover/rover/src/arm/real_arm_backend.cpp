@@ -23,8 +23,6 @@ RealArmBackend::RealArmBackend(rclcpp::Node & node)
   lease_ = node.create_publisher<std_msgs::msg::UInt64>("/arm/control/lease", 10);
   status_sub_ = node.create_subscription<Status>("/arm/control/status", rclcpp::QoS(10).reliable(),
     [this](const Status & status) { on_status(status); });
-  joy_sub_ = node.create_subscription<sensor_msgs::msg::Joy>("/arm/joy", 10,
-    [this](const sensor_msgs::msg::Joy & joy) { on_joy(joy); });
   lock_sub_ = node.create_subscription<std_msgs::msg::Bool>("/arm/orientation_lock", 10,
     [this](const std_msgs::msg::Bool & msg) { on_lock(msg.data); });
   handoff_ = node.create_client<Handoff>("/arm/control/handoff");

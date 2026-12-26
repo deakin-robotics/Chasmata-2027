@@ -7,6 +7,7 @@
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>arm_mock_driver</depend>
   <depend>arm_interfaces</depend>
   <depend>action_msgs</depend>
   <depend>control_msgs</depend>

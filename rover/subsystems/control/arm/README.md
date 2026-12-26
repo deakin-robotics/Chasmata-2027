@@ -1,6 +1,6 @@
 # Rover arm control
 
-ROS 2 Jazzy control stack for the rover's six degree of freedom arm. The arm uses `ros2_control` and CAN. The end effector has a separate driver. Start with the [driver operating guide](rover_ws/src/dcr_arm_driver/README.md) and [hardware commissioning guide](docs/hardware-commissioning.md).
+ROS 2 Jazzy control stack for the rover's six degree of freedom arm. The arm uses `ros2_control` and CAN. The end effector has a separate driver. Start with the [driver operating guide](real/driver/rover_ws/src/dcr_arm_driver/README.md) and [hardware commissioning guide](docs/hardware-commissioning.md).
 
 The driver starts inhibited. Its default hardware profile disables motion. Mock tests do not establish that a gravity loaded physical arm will remain supported after CAN, motor power or torque loss. Keep physical motion disabled until the commissioning gates are satisfied.
 
@@ -46,7 +46,7 @@ A separate USB mock bridge can emulate the motor CAN protocol through the Arduin
 
 ## Six joint reference
 
-Ranges and speeds below are read from `urdf/robot_arm.urdf`. The range entries are model limits, not measured safe physical limits. All six configured joints currently have a URDF velocity limit of 1 rad/s. That limit constrains software commands; it does not set or verify a motor controller's speed or current limit.
+Ranges and speeds below are read from the commissioned `real/driver/config/robot_arm.urdf`. The range entries are model limits, not measured safe physical limits. All six configured joints currently have a URDF velocity limit of 1 rad/s. That limit constrains software commands; it does not set or verify a motor controller's speed or current limit.
 
 | Joint | CAN ID | Position range (rad) | Position range (degrees) | URDF velocity |
 | --- | ---: | ---: | ---: | ---: |
@@ -89,7 +89,7 @@ Both status replies are 8-byte frames from the responding motor's CAN ID. These 
 | `0xAE` | `data[6]` | `0` disabled; `1` voltage; `2` current; `3` speed; `4` position | Controller mode |
 | `0xAE` | `data[7]` | Bit flags: 0 voltage, 1 current, 2 temperature, 3 encoder, 6 hardware, 7 software | Faults |
 
-The A4/Ae response layout and units are implemented in [`motor.cpp`](rover_ws/src/dcr_arm_driver/src/motor.cpp). Bytes not listed above are unused by this parser.
+The A4/Ae response layout and units are implemented in [`motor.cpp`](real/driver/rover_ws/src/dcr_arm_driver/src/motor.cpp). Bytes not listed above are unused by this parser.
 
 ## Interfaces and safety behavior
 
@@ -123,30 +123,11 @@ support and stop arrangements.
 
 ```text
 rover/subsystems/control/arm/
-├── README.md
-├── docs/
-│   ├── ARM_RTM.md
-│   ├── hardware-commissioning.md
-│   ├── mock-hardware-verification-handover.md
-│   └── evidence/
-├── rover_ws/src/
-│   ├── arm_interfaces/                 # Motor telemetry messages
-│   ├── dcr_arm_driver/
-│   │   ├── config/
-│   │   │   ├── arm_control.launch.py
-│   │   │   ├── arm_controllers.yaml
-│   │   │   └── single_joint_bench_controllers.yaml
-│   │   ├── include/dcr_arm_driver/     # Hardware interface and protocol headers
-│   │   ├── msg/DirectDrive.msg
-│   │   ├── src/                        # ros2_control interface and CAN protocol
-│   │   ├── test/                       # Driver regression tests
-│   │   ├── urdf/
-│   │   │   ├── robot_arm.urdf
-│   │   │   └── single_joint_bench.urdf
-│   │   └── README.md                   # Detailed operating instructions
-│   ├── dcr_ee_driver/                  # Separate end-effector driver
-│   └── nobleo_socketcan_bridge/        # Upstream CAN bridge, kept unmodified
-└── microcontroller/mock_hardware/      # Arduino protocol simulator and USB bridge
+|-- docs/                       # Shared commissioning and interface docs
+|-- mock/driver/                # Simulated actuator interface
+`-- real/driver/
+    |-- config/                 # Real hardware and operator configuration
+    `-- rover_ws/src/           # ros2_control and CAN stack
 ```
 
-The single-joint profile is an example with motion disabled and provisional limits. Calibrate it for the secured motor before enabling a local bench copy. The detailed commands, Docker build, mock setup, raw CAN inspection, direct control and fault recovery procedures are in the [driver README](rover_ws/src/dcr_arm_driver/README.md).
+The single-joint profile is an example with motion disabled and provisional limits. Calibrate it for the secured motor before enabling a local bench copy. The detailed commands, Docker build, mock setup, raw CAN inspection, direct control and fault recovery procedures are in the [driver README](real/driver/rover_ws/src/dcr_arm_driver/README.md).
