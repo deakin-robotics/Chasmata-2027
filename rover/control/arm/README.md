@@ -8,19 +8,19 @@ The driver starts inhibited. Its default hardware profile disables motion. Mock 
 
 ```mermaid
 flowchart LR
-    moveit[MoveIt 2 or trajectory client]
-    trajectory[arm_controller<br/>JointTrajectoryController]
-    direct[/arm/direct_drive<br/>DirectDrive/]
-    estop[/estop<br/>live safety heartbeat/]
+    moveit["MoveIt 2 or trajectory client"]
+    trajectory["arm_controller<br/>JointTrajectoryController"]
+    direct[/"/arm/direct_drive<br/>DirectDrive"/]
+    estop[/"/estop<br/>live safety heartbeat"/]
 
     subgraph rover[Rover]
-      cm[controller_manager<br/>ros2_control_node]
-      hw[ArmHardwareInterface<br/>50 Hz read/write]
-      bridge[nobleo_socketcan_bridge<br/>upstream package]
-      motors[Six arm motors<br/>CAN IDs 0x01 to 0x06]
-      telemetry[/motor_stat_1<br/>/motor_stat_2]
-      states[/arm/joint_states]
-      status[/arm/control/status]
+      cm["controller_manager<br/>ros2_control_node"]
+      hw["ArmHardwareInterface<br/>50 Hz read/write"]
+      bridge["nobleo_socketcan_bridge<br/>upstream package"]
+      motors["Six arm motors<br/>CAN IDs 0x01 to 0x06"]
+      telemetry["/motor_stat_1<br/>/motor_stat_2"]
+      states["/arm/joint_states"]
+      status["/arm/control/status"]
       cm --> trajectory
       trajectory -->|position commands| hw
       direct -->|per-joint position or speed| hw
