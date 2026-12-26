@@ -18,8 +18,8 @@ class LiveDemand {
   using Clock = std::chrono::steady_clock;
 public:
   explicit LiveDemand(rclcpp::Node & node) : node_(node) {
-    state_ = node.create_publisher<std_msgs::msg::Bool>("/drivetrain/telemetry_live", 10);
-    demand_ = node.create_subscription<telemetry_interfaces::msg::DriveTelemetryDemand>("/telemetry/drive/demand", 100,
+    state_ = node.create_publisher<std_msgs::msg::Bool>("/drivetrain/driver/telemetry_live", 10);
+    demand_ = node.create_subscription<telemetry_interfaces::msg::DriveTelemetryDemand>("/telemetry/drivetrain/demand", 100,
       [this](const telemetry_interfaces::msg::DriveTelemetryDemand & msg) {
         if (msg.client_id.empty() || msg.client_id.size() > 128) return;
         std::lock_guard<std::mutex> lock(mutex_);
@@ -53,16 +53,16 @@ private:
     last_[slot] = now; return true;
   }
   template<typename T> void relay(const std::string & name, std::size_t slot) {
-    auto pub = node_.create_publisher<T>("/telemetry/drive/live/" + name, 10);
+    auto pub = node_.create_publisher<T>("/telemetry/drivetrain/live/" + name, 10);
     publishers_.push_back(pub);
-    subscriptions_.push_back(node_.create_subscription<T>("/telemetry/drive/" + name, 10,
+    subscriptions_.push_back(node_.create_subscription<T>("/telemetry/drivetrain/" + name, 10,
       [this, pub, slot](const T & msg) { if (allowed(slot)) pub->publish(msg); }));
   }
   void relayRaw(const std::string & name, std::size_t offset) {
     using T = std_msgs::msg::Int32MultiArray;
-    auto pub = node_.create_publisher<T>("/telemetry/drive/live/" + name, 10);
+    auto pub = node_.create_publisher<T>("/telemetry/drivetrain/live/" + name, 10);
     publishers_.push_back(pub);
-    subscriptions_.push_back(node_.create_subscription<T>("/telemetry/drive/" + name, 10,
+    subscriptions_.push_back(node_.create_subscription<T>("/telemetry/drivetrain/" + name, 10,
       [this, pub, offset](const T & msg) {
         if (msg.data.size() != 2 || msg.data[0] < 0 || msg.data[0] > 3) return;
         if (allowed(offset + static_cast<std::size_t>(msg.data[0]))) pub->publish(msg);

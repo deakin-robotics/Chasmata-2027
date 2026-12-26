@@ -110,7 +110,7 @@ export class RosTelemetryBridge {
     });
     const driveTelemetryTopic = new Topic({
       ros: client,
-      name: '/telemetry/drive/live/joint_states',
+      name: '/telemetry/drivetrain/live/joint_states',
       messageType: JOINT_STATE_MESSAGE_TYPE,
     });
     const armStatusTopic = new Topic({
@@ -193,7 +193,7 @@ export class RosTelemetryBridge {
       const state = message as JointStateMessage;
       this.driveTelemetry.setJointState(state.name, state.velocity);
     });
-    const driveCommandTopic = new Topic({ ros: client, name: '/telemetry/drive/live/commands', messageType: JOINT_STATE_MESSAGE_TYPE });
+    const driveCommandTopic = new Topic({ ros: client, name: '/telemetry/drivetrain/live/commands', messageType: JOINT_STATE_MESSAGE_TYPE });
     this.driveCommandTopic = driveCommandTopic;
     driveCommandTopic.subscribe((message) => {
       if (!this.driveView.active()) return;
@@ -202,7 +202,7 @@ export class RosTelemetryBridge {
       const command = message as JointStateMessage;
       this.driveTelemetry.setCommands(command.name, command.velocity);
     });
-    const driveTemperatureTopic = new Topic({ ros: client, name: '/telemetry/drive/live/temperature_raw', messageType: 'std_msgs/msg/Int32MultiArray' });
+    const driveTemperatureTopic = new Topic({ ros: client, name: '/telemetry/drivetrain/live/temperature_raw', messageType: 'std_msgs/msg/Int32MultiArray' });
     this.driveTemperatureTopic = driveTemperatureTopic;
     driveTemperatureTopic.subscribe((message) => {
       if (!this.driveView.active()) return;
@@ -211,7 +211,7 @@ export class RosTelemetryBridge {
       if (Array.isArray(data) && typeof data[0] === 'number') markDriveLive(`drive_temperature:${data[0]}`);
       this.driveTelemetry.setTemperature(data);
     });
-    const driveCurrentTopic = new Topic({ ros: client, name: '/telemetry/drive/live/current_raw', messageType: 'std_msgs/msg/Int32MultiArray' });
+    const driveCurrentTopic = new Topic({ ros: client, name: '/telemetry/drivetrain/live/current_raw', messageType: 'std_msgs/msg/Int32MultiArray' });
     this.driveCurrentTopic = driveCurrentTopic;
     driveCurrentTopic.subscribe((message) => {
       if (!this.driveView.active()) return;
@@ -220,7 +220,7 @@ export class RosTelemetryBridge {
       if (Array.isArray(data) && typeof data[0] === 'number') markDriveLive(`drive_current:${data[0]}`);
       this.driveTelemetry.setCurrent(data);
     });
-    const driveOdometryTopic = new Topic({ ros: client, name: '/telemetry/drive/live/odometry', messageType: 'nav_msgs/msg/Odometry' });
+    const driveOdometryTopic = new Topic({ ros: client, name: '/telemetry/drivetrain/live/odometry', messageType: 'nav_msgs/msg/Odometry' });
     this.driveOdometryTopic = driveOdometryTopic;
     driveOdometryTopic.subscribe((message) => {
       if (!this.driveView.active()) return;
@@ -228,7 +228,7 @@ export class RosTelemetryBridge {
       markDriveLive('drive_odometry');
       this.driveTelemetry.setOdometry(message);
     });
-    const driveLinearCommandTopic = new Topic({ ros: client, name: '/telemetry/drive/live/linear_command', messageType: 'geometry_msgs/msg/TwistStamped' });
+    const driveLinearCommandTopic = new Topic({ ros: client, name: '/telemetry/drivetrain/live/linear_command', messageType: 'geometry_msgs/msg/TwistStamped' });
     this.driveLinearCommandTopic = driveLinearCommandTopic;
     driveLinearCommandTopic.subscribe((message) => {
       if (!this.driveView.active()) return;

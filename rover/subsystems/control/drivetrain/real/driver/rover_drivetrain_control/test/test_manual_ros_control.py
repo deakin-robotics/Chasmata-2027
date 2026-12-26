@@ -20,14 +20,14 @@ def main():
                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
     fma_sub = node.create_subscription(FmaState, '/fma/state',
                                        lambda msg: state.update(confirmed=msg.drive.confirmed), qos)
-    wheel_sub = node.create_subscription(Float64MultiArray, '/drivetrain/wheel_velocity_controller/commands',
+    wheel_sub = node.create_subscription(Float64MultiArray, '/drivetrain/driver/wheel_velocity_controller/commands',
                                          lambda msg: state['commands'].append(list(msg.data)), 10)
-    velocity_sub = node.create_subscription(TwistStamped, '/drivetrain/diff_drive_controller/cmd_vel',
+    velocity_sub = node.create_subscription(TwistStamped, '/drivetrain/driver/diff_drive_controller/cmd_vel',
                                             lambda msg: state['velocity'].append(msg.twist), 10)
     joints_sub = node.create_subscription(JointState, '/drivetrain/joint_states',
                                           lambda msg: state['joints'].append(list(msg.velocity)), 10)
     request = node.create_publisher(String, '/fma/drive/request', 10)
-    joy = node.create_publisher(Joy, '/drive/joy', 10)
+    joy = node.create_publisher(Joy, '/drivetrain/control/joy', 10)
 
     def wait(predicate, seconds):
         deadline = time.monotonic() + seconds

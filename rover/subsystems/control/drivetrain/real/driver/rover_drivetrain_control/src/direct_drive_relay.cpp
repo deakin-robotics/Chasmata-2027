@@ -32,14 +32,14 @@ public:
   : Node("direct_drive_relay"), steady_clock_(RCL_STEADY_TIME)
   {
     publisher_ = create_publisher<Float64MultiArray>(
-      "/drivetrain/wheel_velocity_controller/commands", rclcpp::SystemDefaultsQoS());
+      "/drivetrain/driver/wheel_velocity_controller/commands", rclcpp::SystemDefaultsQoS());
     subscription_ = create_subscription<Float64MultiArray>(
-      "/drivetrain/direct/wheel_speeds", rclcpp::SystemDefaultsQoS(),
+      "/drivetrain/driver/direct/wheel_speeds", rclcpp::SystemDefaultsQoS(),
       [this](const Float64MultiArray & msg) {onCommand(msg);});
     timer_ = create_wall_timer(WATCHDOG_PERIOD, [this]() {onWatchdog();});
     RCLCPP_INFO(
       get_logger(),
-      "Relaying /drivetrain/direct/wheel_speeds (rad/s: front_left, rear_left, "
+      "Relaying /drivetrain/driver/direct/wheel_speeds (rad/s: front_left, rear_left, "
       "front_right, rear_right) to wheel_velocity_controller; zeros after %ld ms without a command.",
       static_cast<long>(core::DIRECT_DRIVE_COMMAND_TIMEOUT_NS / 1000000));
   }

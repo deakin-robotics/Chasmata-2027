@@ -85,7 +85,7 @@ RoverNode::RoverNode(std::unique_ptr<DriveBackend> drive_backend, const rclcpp::
   heartbeat_publisher_ = create_publisher<std_msgs::msg::Empty>("/rover/heartbeat",
     rclcpp::QoS(rclcpp::KeepLast(1)).reliable());
 
-  subscriptions_.push_back(create_subscription<sensor_msgs::msg::Joy>("/drive/joy", 10,
+  subscriptions_.push_back(create_subscription<sensor_msgs::msg::Joy>("/drivetrain/control/joy", 10,
     [this](sensor_msgs::msg::Joy::SharedPtr message) { on_drive_joy(*message); }));
   subscriptions_.push_back(create_subscription<sensor_msgs::msg::Joy>("/arm/control/joy", 10,
     [this](sensor_msgs::msg::Joy::SharedPtr message) { on_arm_joy(*message); }));

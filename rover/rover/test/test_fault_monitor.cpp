@@ -14,11 +14,11 @@ TEST(FaultMonitor, PublishesAndClearsOnlyTheAffectedFaults)
   rclcpp::init(argc, nullptr);
   auto node = std::make_shared<rclcpp::Node>("fault_monitor_test");
   rover::telemetry::FaultMonitor monitor(*node, true, true, false, true, true);
-  auto drive = node->create_publisher<std_msgs::msg::Int32MultiArray>("/telemetry/drive/fault_raw", rclcpp::QoS(4).reliable().transient_local());
+  auto drive = node->create_publisher<std_msgs::msg::Int32MultiArray>("/telemetry/drivetrain/fault_raw", rclcpp::QoS(4).reliable().transient_local());
   auto arm = node->create_publisher<arm_interfaces::msg::MotorStat2>("/telemetry/arm/motor_detail", 10);
   auto planner = node->create_publisher<telemetry_interfaces::msg::ArmMoveItStatus>("/arm/ik/status", 10);
-  auto communication = node->create_publisher<std_msgs::msg::Bool>("/drivetrain/communication_fault", rclcpp::QoS(1).reliable().transient_local());
-  auto safety = node->create_publisher<std_msgs::msg::Bool>("/drivetrain/safety_fault", rclcpp::QoS(1).reliable().transient_local());
+  auto communication = node->create_publisher<std_msgs::msg::Bool>("/drivetrain/telemetry/communication_fault", rclcpp::QoS(1).reliable().transient_local());
+  auto safety = node->create_publisher<std_msgs::msg::Bool>("/drivetrain/telemetry/safety_fault", rclcpp::QoS(1).reliable().transient_local());
   auto estop = node->create_publisher<std_msgs::msg::Bool>("/estop", 10);
   auto arm_status = node->create_publisher<telemetry_interfaces::msg::ArmControlStatus>("/telemetry/arm/status", 10);
   auto arm_joints = node->create_publisher<sensor_msgs::msg::JointState>("/telemetry/arm/joint_states", 10);

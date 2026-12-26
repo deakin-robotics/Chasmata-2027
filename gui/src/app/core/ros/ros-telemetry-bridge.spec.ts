@@ -189,7 +189,7 @@ describe('RosTelemetryBridge', () => {
     recovery.callback({ drive_joint_valid: true, drive_joints: { name: ['front_left_wheel_joint'], velocity: [2.5] } });
     expect(driveTelemetry.wheelVelocities()?.['front_left_wheel_joint']).toBe(2.5);
     TestBed.inject(DriveViewService).active.set(true);
-    const liveDrive = subscriptions.find(({ topic }) => topic.name === '/telemetry/drive/live/joint_states')!;
+    const liveDrive = subscriptions.find(({ topic }) => topic.name === '/telemetry/drivetrain/live/joint_states')!;
     liveDrive.callback({ name: ['front_left_wheel_joint'], velocity: [5] });
     recovery.callback({ drive_joint_valid: true, drive_joints: { name: ['front_left_wheel_joint'], velocity: [3] } });
     expect(driveTelemetry.wheelVelocities()?.['front_left_wheel_joint']).toBe(5);

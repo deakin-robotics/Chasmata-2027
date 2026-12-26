@@ -99,7 +99,7 @@ connectivity.
 ### Driver input
 
 ```yaml
-topic: /drive/joy
+topic: /drivetrain/control/joy
 type: sensor_msgs/msg/Joy
 publisher: GUI
 subscriber: Rover Control

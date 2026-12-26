@@ -12,7 +12,7 @@ class FaultMonitor {
 public:
   FaultMonitor(rclcpp::Node & node, bool enabled, bool drive_is_real)
   : alerts_(node, "drive-faults"), drive_enabled_(enabled) {
-    subscriptions_.push_back(node.create_subscription<std_msgs::msg::Int32MultiArray>("/telemetry/drive/fault_raw",
+    subscriptions_.push_back(node.create_subscription<std_msgs::msg::Int32MultiArray>("/drivetrain/telemetry/fault_raw",
       rclcpp::QoS(4).reliable().transient_local(), [this](const std_msgs::msg::Int32MultiArray & message) {
         if (!drive_enabled_) return;
         if (message.data.size() != 2 || message.data[0] < 0 || message.data[0] >= 4 || message.data[1] < 0 || message.data[1] > 65535) return;
@@ -28,9 +28,9 @@ public:
         update_drive_fault();
       }));
     if (drive_is_real) {
-      subscriptions_.push_back(node.create_subscription<std_msgs::msg::Bool>("/drivetrain/communication_fault",
+      subscriptions_.push_back(node.create_subscription<std_msgs::msg::Bool>("/drivetrain/telemetry/communication_fault",
         rclcpp::QoS(1).reliable().transient_local(), [this](const std_msgs::msg::Bool & status) { set("DRIVE_RS485_FAULT", status.data); }));
-      subscriptions_.push_back(node.create_subscription<std_msgs::msg::Bool>("/drivetrain/safety_fault",
+      subscriptions_.push_back(node.create_subscription<std_msgs::msg::Bool>("/drivetrain/telemetry/safety_fault",
         rclcpp::QoS(1).reliable().transient_local(), [this](const std_msgs::msg::Bool & status) {
           drive_safety_fault_ = status.data;
           update_drive_fault();

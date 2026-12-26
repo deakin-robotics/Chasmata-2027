@@ -103,20 +103,20 @@ RoverHardwareInterface::on_init(
 
   driver_ = std::make_unique<Bld305sDriver>(bus_config_);
   if (auto node = get_node()) {
-    live_demand_subscriber_ = node->create_subscription<std_msgs::msg::Bool>("/drivetrain/telemetry_live", 10,
+    live_demand_subscriber_ = node->create_subscription<std_msgs::msg::Bool>("/drivetrain/driver/telemetry_live", 10,
       [this](const std_msgs::msg::Bool & msg) { live_demand_ns_.store(msg.data ? steadyNowNs() : 0); });
     temperature_publisher_ = node->create_publisher<std_msgs::msg::Int32MultiArray>(
-      "/drivetrain/temperature_raw", 10);
+      "/drivetrain/telemetry/temperature_raw", 10);
     current_publisher_ = node->create_publisher<std_msgs::msg::Int32MultiArray>(
-      "/drivetrain/current_raw", 10);
+      "/drivetrain/telemetry/current_raw", 10);
     fault_publisher_ = node->create_publisher<std_msgs::msg::Int32MultiArray>(
-      "/drivetrain/fault_raw", rclcpp::QoS(4).reliable().transient_local());
+      "/drivetrain/telemetry/fault_raw", rclcpp::QoS(4).reliable().transient_local());
     communication_fault_publisher_ = node->create_publisher<std_msgs::msg::Bool>(
-      "/drivetrain/communication_fault", rclcpp::QoS(1).reliable().transient_local());
+      "/drivetrain/telemetry/communication_fault", rclcpp::QoS(1).reliable().transient_local());
     safety_fault_publisher_ = node->create_publisher<std_msgs::msg::Bool>(
-      "/drivetrain/safety_fault", rclcpp::QoS(1).reliable().transient_local());
+      "/drivetrain/telemetry/safety_fault", rclcpp::QoS(1).reliable().transient_local());
     telemetry_joint_publisher_ = node->create_publisher<sensor_msgs::msg::JointState>(
-      "/drivetrain/validated_joint_states", 10);
+      "/drivetrain/telemetry/validated_joint_states", 10);
   }
   driver_->setMandatoryExchangesPerCycle(1);  // speed and fault reads alternate
   if (bench_motion_enabled_) {

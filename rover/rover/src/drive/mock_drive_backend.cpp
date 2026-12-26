@@ -4,7 +4,7 @@ namespace rover {
 MockDriveBackend::MockDriveBackend(rclcpp::Node & node, double delay_seconds, double max_wheel_speed)
 : delay_(std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(delay_seconds))),
   max_wheel_speed_(max_wheel_speed),
-  commands_(node.create_publisher<std_msgs::msg::Float64MultiArray>("/mock/drivetrain/wheel_commands", 10)) {}
+  commands_(node.create_publisher<std_msgs::msg::Float64MultiArray>("/drivetrain/driver/wheel_commands", 10)) {}
 
 void MockDriveBackend::request_mode(const std::string & mode) {
   requested_mode_ = mode;

@@ -24,12 +24,12 @@ RealDriveBackend::RealDriveBackend(rclcpp::Node & node, double max_wheel_speed, 
     !std::isfinite(wheel_separation_) || wheel_separation_ <= 0.0) {
     throw std::invalid_argument("wheel radius and separation must be positive finite values");
   }
-  const std::string manager = "/drivetrain/controller_manager/";
+  const std::string manager = "/drivetrain/driver/controller_manager/";
   hardware_client_ = node.create_client<Hardware>(manager + "list_hardware_components");
   controllers_client_ = node.create_client<Controllers>(manager + "list_controllers");
   switch_client_ = node.create_client<Switch>(manager + "switch_controller");
-  publisher_ = node.create_publisher<std_msgs::msg::Float64MultiArray>("/drivetrain/direct/wheel_speeds", 10);
-  velocity_publisher_ = node.create_publisher<geometry_msgs::msg::TwistStamped>("/drivetrain/diff_drive_controller/cmd_vel", 10);
+  publisher_ = node.create_publisher<std_msgs::msg::Float64MultiArray>("/drivetrain/driver/direct/wheel_speeds", 10);
+  velocity_publisher_ = node.create_publisher<geometry_msgs::msg::TwistStamped>("/drivetrain/driver/diff_drive_controller/cmd_vel", 10);
 }
 
 void RealDriveBackend::request_mode(const std::string & mode)

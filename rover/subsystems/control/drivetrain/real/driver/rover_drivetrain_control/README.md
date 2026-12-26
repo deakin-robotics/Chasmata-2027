@@ -1,4 +1,4 @@
-﻿# Rover drivetrain control
+# Rover drivetrain control
 
 ROS 2 Jazzy development package for four BLD-305S wheel drives. All drives share one USB-to-RS485 adapter and Modbus RTU connection; slave IDs 1–4 must be unique. Normal operation is supervised only, with someone at the power cutoff, until stop timings at 38400 baud are measured and a watchdog is available. The current normal example is refused by the timing checks described below.
 
@@ -162,14 +162,14 @@ Do this on the day, before anything else. It shows how long a motor takes to rea
 1. Activate bench mode, then switch to per-wheel mode. `wheel_velocity_controller` starts inactive, and only one drive controller can be active at a time:
 
    ```bash
-   ros2 control switch_controllers -c /drivetrain/controller_manager \
+   ros2 control switch_controllers -c /drivetrain/driver/controller_manager \
      --deactivate diff_drive_controller --activate wheel_velocity_controller
    ```
 
 2. Spin one wheel slowly through the direct-drive relay. The order is `[front_left, rear_left, front_right, rear_right]` in rad/s. The relay needs at least 10 messages a second, or it sends zeros. To test front-left:
 
    ```bash
-   ros2 topic pub -r 20 /drivetrain/direct/wheel_speeds std_msgs/msg/Float64MultiArray \
+   ros2 topic pub -r 20 /drivetrain/driver/direct/wheel_speeds std_msgs/msg/Float64MultiArray \
      "{data: [0.2, 0.0, 0.0, 0.0]}"
    ```
 
@@ -182,7 +182,7 @@ Do this on the day, before anything else. It shows how long a motor takes to rea
 4. Command zero and note the time, **keeping the hardware active**. Stop the publisher in step 2 and publish zeros instead (in diff-drive mode, release the stick):
 
    ```bash
-   ros2 topic pub -r 20 /drivetrain/direct/wheel_speeds std_msgs/msg/Float64MultiArray \
+   ros2 topic pub -r 20 /drivetrain/driver/direct/wheel_speeds std_msgs/msg/Float64MultiArray \
      "{data: [0.0, 0.0, 0.0, 0.0]}"
    ```
 

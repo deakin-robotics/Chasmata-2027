@@ -41,10 +41,10 @@ public:
     subscribe<telemetry_interfaces::msg::ArmMoveItStatus>("/arm/ik/status", 10, arm_planner_);
     subscribe<std_msgs::msg::Bool>("/estop", 10, estop_);
     subscribe<sensor_msgs::msg::JointState>("/telemetry/arm/trajectory_commands", 10, arm_trajectory_);
-    subscribe<sensor_msgs::msg::JointState>("/telemetry/drive/joint_states", 10, drive_joints_);
-    subscribe<sensor_msgs::msg::JointState>("/telemetry/drive/commands", 10, drive_commands_);
-    subscribe<nav_msgs::msg::Odometry>("/telemetry/drive/odometry", 10, drive_odometry_);
-    subscribe<geometry_msgs::msg::TwistStamped>("/telemetry/drive/linear_command", 10, drive_linear_command_);
+    subscribe<sensor_msgs::msg::JointState>("/telemetry/drivetrain/joint_states", 10, drive_joints_);
+    subscribe<sensor_msgs::msg::JointState>("/telemetry/drivetrain/commands", 10, drive_commands_);
+    subscribe<nav_msgs::msg::Odometry>("/telemetry/drivetrain/odometry", 10, drive_odometry_);
+    subscribe<geometry_msgs::msg::TwistStamped>("/telemetry/drivetrain/linear_command", 10, drive_linear_command_);
     subscriptions_.push_back(node.create_subscription<arm_interfaces::msg::MotorStat1>("/telemetry/arm/motor_status", 100,
       [this](const arm_interfaces::msg::MotorStat1 & value) {
         std::lock_guard<std::mutex> lock(mutex_); motors_[value.id] = {value, Clock::now()};
@@ -59,14 +59,14 @@ public:
         if (value.mode == dcr_arm_driver::msg::DirectDrive::CONTROLLER) commands_.erase(value.id);
         else commands_[value.id] = {value, Clock::now()};
       }));
-    subscriptions_.push_back(node.create_subscription<std_msgs::msg::Int32MultiArray>("/telemetry/drive/temperature_raw", 10,
+    subscriptions_.push_back(node.create_subscription<std_msgs::msg::Int32MultiArray>("/telemetry/drivetrain/temperature_raw", 10,
       [this](const std_msgs::msg::Int32MultiArray & value) {
         if (value.data.size() != 2 || value.data[0] < 0 || value.data[0] >= 4) return;
         std::lock_guard<std::mutex> lock(mutex_);
         const auto wheel = static_cast<std::size_t>(value.data[0]);
         temperatures_[wheel] = {value.data[1], value.data[1] < 0 ? Clock::time_point{} : Clock::now()};
       }));
-    subscriptions_.push_back(node.create_subscription<std_msgs::msg::Int32MultiArray>("/telemetry/drive/current_raw", 10,
+    subscriptions_.push_back(node.create_subscription<std_msgs::msg::Int32MultiArray>("/telemetry/drivetrain/current_raw", 10,
       [this](const std_msgs::msg::Int32MultiArray & value) {
         if (value.data.size() != 2 || value.data[0] < 0 || value.data[0] >= 4) return;
         std::lock_guard<std::mutex> lock(mutex_);

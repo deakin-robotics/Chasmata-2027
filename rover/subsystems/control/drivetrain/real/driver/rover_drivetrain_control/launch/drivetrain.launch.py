@@ -1,7 +1,7 @@
 """Drivetrain ros2_control stack with two command sources.
 
-robot_state_publisher and ros2_control_node with the real RoverHardwareInterface,
-all in the /drivetrain namespace, plus spawners and the direct-drive relay.
+robot_state_publisher stays in /drivetrain; ros2_control_node, controllers,
+and the direct-drive relay run in /drivetrain/driver.
 
 The hardware requires the explicitly configured bench mode before it can move.
 """
@@ -20,8 +20,9 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
-NAMESPACE = 'drivetrain'
-CONTROLLER_MANAGER = '/drivetrain/controller_manager'
+NAMESPACE = 'drivetrain/driver'
+ROBOT_NAMESPACE = 'drivetrain'
+CONTROLLER_MANAGER = '/drivetrain/driver/controller_manager'
 _temporary_configs = []
 
 
@@ -62,7 +63,7 @@ def _launch_nodes(context):
     separation = float(hardware_config['wheel_separation'])
     if not all(math.isfinite(value) and value > 0 for value in (radius, separation)):
         raise ValueError('wheel_radius and wheel_separation must be positive finite metres')
-    params = controllers['/drivetrain/diff_drive_controller']['ros__parameters']
+    params = controllers['/drivetrain/driver/diff_drive_controller']['ros__parameters']
     params['wheel_radius'] = radius
     params['wheel_separation'] = separation
     temporary_dir = tempfile.TemporaryDirectory(prefix='drivetrain_config_')
@@ -90,7 +91,7 @@ def _launch_nodes(context):
         Node(
             package='robot_state_publisher',
             executable='robot_state_publisher',
-            namespace=NAMESPACE,
+            namespace=ROBOT_NAMESPACE,
             parameters=[{'robot_description': robot_description}],
             output='screen',
         ),

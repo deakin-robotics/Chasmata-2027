@@ -52,7 +52,7 @@ protected:
     lock_publisher_ = client_->create_publisher<std_msgs::msg::Bool>("/arm/ik/orientation_lock", 10);
     arm_mode_publisher_ = client_->create_publisher<std_msgs::msg::String>("/fma/arm/request", 10);
     drive_mode_publisher_ = client_->create_publisher<std_msgs::msg::String>("/fma/drive/request", 10);
-    drive_joy_publisher_ = client_->create_publisher<sensor_msgs::msg::Joy>("/drive/joy", 10);
+    drive_joy_publisher_ = client_->create_publisher<sensor_msgs::msg::Joy>("/drivetrain/control/joy", 10);
     fma_subscription_ = client_->create_subscription<telemetry_interfaces::msg::FmaState>("/fma/state",
       rclcpp::QoS(1).reliable().transient_local(), [this](telemetry_interfaces::msg::FmaState::SharedPtr message) {
         fma_.push_back(*message);
@@ -128,7 +128,7 @@ protected:
 // The default drive backend retains pending, delayed confirmation, and rejection behavior.
 TEST_F(RoverIntegrationTest, MockSubsystemFaultsRaiseAndClearEcam)
 {
-  auto drive = client_->create_publisher<std_msgs::msg::Int32MultiArray>("/telemetry/drive/fault_raw",
+  auto drive = client_->create_publisher<std_msgs::msg::Int32MultiArray>("/telemetry/drivetrain/fault_raw",
     rclcpp::QoS(4).reliable().transient_local());
   auto arm = client_->create_publisher<std_msgs::msg::Int32MultiArray>("/mock/arm/fault", 10);
   std::vector<std::string> codes;
@@ -163,7 +163,7 @@ TEST_F(RoverIntegrationTest, MockArmTelemetryPublishesJointFeedback)
 TEST_F(RoverIntegrationTest, MockDriveUsesConfirmedModeAndRoverCommands)
 {
   std_msgs::msg::Float64MultiArray command;
-  auto sub = client_->create_subscription<std_msgs::msg::Float64MultiArray>("/mock/drivetrain/wheel_commands", 10,
+  auto sub = client_->create_subscription<std_msgs::msg::Float64MultiArray>("/drivetrain/driver/wheel_commands", 10,
     [&](const std_msgs::msg::Float64MultiArray & message) { command = message; });
   std_msgs::msg::String mode; mode.data = "MANUAL"; drive_mode_publisher_->publish(mode);
   ASSERT_TRUE(wait_for([this] { return latest_fma().drive.confirmed == "MANUAL"; }, 2s));

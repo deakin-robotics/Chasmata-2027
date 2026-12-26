@@ -17,14 +17,14 @@ TEST(MockDrivetrain, AppliesWheelSetpointsAndPublishesFeedback)
   rclcpp::init(argc, nullptr);
   auto node = std::make_shared<rclcpp::Node>("mock_drivetrain_test");
   rover_drivetrain_mock_driver::MockDrivetrain drivetrain(*node);
-  auto input = node->create_publisher<std_msgs::msg::Float64MultiArray>("/mock/drivetrain/wheel_commands", 10);
+  auto input = node->create_publisher<std_msgs::msg::Float64MultiArray>("/drivetrain/driver/wheel_commands", 10);
   std::atomic<double> measured_speed{0.0};
   std::atomic<double> commanded_speed{0.0};
-  auto feedback = node->create_subscription<sensor_msgs::msg::JointState>("/mock/drivetrain/joint_states", 10,
+  auto feedback = node->create_subscription<sensor_msgs::msg::JointState>("/drivetrain/telemetry/joint_states", 10,
     [&](const sensor_msgs::msg::JointState & message) {
       if (!message.velocity.empty()) measured_speed = message.velocity.front();
     });
-  auto commands = node->create_subscription<sensor_msgs::msg::JointState>("/mock/drivetrain/commands", 10,
+  auto commands = node->create_subscription<sensor_msgs::msg::JointState>("/drivetrain/telemetry/commands", 10,
     [&](const sensor_msgs::msg::JointState & message) {
       if (!message.velocity.empty()) commanded_speed = message.velocity.front();
     });

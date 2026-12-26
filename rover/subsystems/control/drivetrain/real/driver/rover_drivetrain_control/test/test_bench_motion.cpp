@@ -298,7 +298,7 @@ void testTemperatureAndCurrentUseExistingBusWhileMoving()
     reads_by_address[0x00B6] > moving_current_before);
   auto observer = std::make_shared<rclcpp::Node>("bench_demand_observer");
   executor->add_node(observer);
-  auto live = observer->create_publisher<std_msgs::msg::Bool>("/drivetrain/telemetry_live", 10);
+  auto live = observer->create_publisher<std_msgs::msg::Bool>("/drivetrain/driver/telemetry_live", 10);
   std_msgs::msg::Bool demand; demand.data = true;
   const auto before_live = reads_by_address[0x0096] + reads_by_address[0x00B6];
   for (int i = 0; i < 16; ++i) {
@@ -324,7 +324,7 @@ void testConfigurePublishesReportedFault()
   CHECK(hw.init(p) == CallbackReturn::SUCCESS);
   auto observer = std::make_shared<rclcpp::Node>("bench_fault_observer");
   std::vector<std::int32_t> received;
-  auto sub = observer->create_subscription<std_msgs::msg::Int32MultiArray>("/drivetrain/fault_raw",
+  auto sub = observer->create_subscription<std_msgs::msg::Int32MultiArray>("/drivetrain/telemetry/fault_raw",
     rclcpp::QoS(4).reliable().transient_local(), [&](const std_msgs::msg::Int32MultiArray & message) { received = message.data; });
   executor->add_node(observer);
   CHECK(hw.on_configure(lifecycle_state) == CallbackReturn::ERROR);

@@ -16,17 +16,17 @@ TEST(TelemetryBackends, RealDriveForwardsActiveJointStates)
   rclcpp::init(argc, nullptr);
   auto node = std::make_shared<rclcpp::Node>("drive_telemetry_test");
   rover::telemetry::drive::RealBackend backend(*node, 0.1, 0.5, [] { return std::string("MANUAL"); });
-  auto input = node->create_publisher<sensor_msgs::msg::JointState>("/drivetrain/validated_joint_states", 10);
+  auto input = node->create_publisher<sensor_msgs::msg::JointState>("/drivetrain/telemetry/validated_joint_states", 10);
   sensor_msgs::msg::JointState received;
-  auto output = node->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drive/joint_states", 10,
+  auto output = node->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drivetrain/joint_states", 10,
     [&](const sensor_msgs::msg::JointState & msg) { received = msg; });
-  auto command_input = node->create_publisher<std_msgs::msg::Float64MultiArray>("/drivetrain/wheel_velocity_controller/commands", 10);
-  auto temperature_input = node->create_publisher<std_msgs::msg::Int32MultiArray>("/drivetrain/temperature_raw", 10);
+  auto command_input = node->create_publisher<std_msgs::msg::Float64MultiArray>("/drivetrain/driver/wheel_velocity_controller/commands", 10);
+  auto temperature_input = node->create_publisher<std_msgs::msg::Int32MultiArray>("/drivetrain/telemetry/temperature_raw", 10);
   sensor_msgs::msg::JointState command_received;
   std_msgs::msg::Int32MultiArray temperature_received;
-  auto command_output = node->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drive/commands", 10,
+  auto command_output = node->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drivetrain/commands", 10,
     [&](const sensor_msgs::msg::JointState & msg) { command_received = msg; });
-  auto temperature_output = node->create_subscription<std_msgs::msg::Int32MultiArray>("/telemetry/drive/temperature_raw", 10,
+  auto temperature_output = node->create_subscription<std_msgs::msg::Int32MultiArray>("/telemetry/drivetrain/temperature_raw", 10,
     [&](const std_msgs::msg::Int32MultiArray & msg) { temperature_received = msg; });
   sensor_msgs::msg::JointState sample;
   sample.name = {"front_left_wheel_joint"};
@@ -57,14 +57,14 @@ TEST(TelemetryBackends, SnapshotRecoversFreshDataAndExpiresStoppedSources)
   rclcpp::init(argc, nullptr);
   auto node = std::make_shared<rclcpp::Node>("recovery_snapshot_test");
   rover::telemetry::RecoverySnapshot snapshot(*node);
-  auto input = node->create_publisher<sensor_msgs::msg::JointState>("/telemetry/drive/joint_states", 10);
+  auto input = node->create_publisher<sensor_msgs::msg::JointState>("/telemetry/drivetrain/joint_states", 10);
   auto arm_input = node->create_publisher<sensor_msgs::msg::JointState>("/telemetry/arm/joint_states", 10);
   auto trajectory_input = node->create_publisher<sensor_msgs::msg::JointState>("/telemetry/arm/trajectory_commands", 10);
   auto motor_input = node->create_publisher<arm_interfaces::msg::MotorStat1>("/telemetry/arm/motor_status", 10);
   auto detail_input = node->create_publisher<arm_interfaces::msg::MotorStat2>("/telemetry/arm/motor_detail", 10);
-  auto temp_input = node->create_publisher<std_msgs::msg::Int32MultiArray>("/telemetry/drive/temperature_raw", 10);
-  auto current_input = node->create_publisher<std_msgs::msg::Int32MultiArray>("/telemetry/drive/current_raw", 10);
-  auto odom_input = node->create_publisher<nav_msgs::msg::Odometry>("/telemetry/drive/odometry", 10);
+  auto temp_input = node->create_publisher<std_msgs::msg::Int32MultiArray>("/telemetry/drivetrain/temperature_raw", 10);
+  auto current_input = node->create_publisher<std_msgs::msg::Int32MultiArray>("/telemetry/drivetrain/current_raw", 10);
+  auto odom_input = node->create_publisher<nav_msgs::msg::Odometry>("/telemetry/drivetrain/odometry", 10);
   auto fma_input = node->create_publisher<telemetry_interfaces::msg::FmaState>("/fma/state", rclcpp::QoS(1).reliable().transient_local());
   auto ecam_input = node->create_publisher<telemetry_interfaces::msg::EcamAlerts>("/ecam/alerts", rclcpp::QoS(1).reliable().transient_local());
   std::vector<telemetry_interfaces::msg::RecoverySnapshot> received;
@@ -156,12 +156,12 @@ TEST(TelemetryBackends, DriveDemandCombinesViewersAndExpiresLeases)
   int argc = 0; rclcpp::init(argc, nullptr);
   auto node = std::make_shared<rclcpp::Node>("drive_demand_test");
   rover::telemetry::drive::LiveDemand demand(*node);
-  auto requests = node->create_publisher<telemetry_interfaces::msg::DriveTelemetryDemand>("/telemetry/drive/demand", 10);
-  auto source = node->create_publisher<sensor_msgs::msg::JointState>("/telemetry/drive/joint_states", 10);
+  auto requests = node->create_publisher<telemetry_interfaces::msg::DriveTelemetryDemand>("/telemetry/drivetrain/demand", 10);
+  auto source = node->create_publisher<sensor_msgs::msg::JointState>("/telemetry/drivetrain/joint_states", 10);
   int live_count = 0; bool active = false;
-  auto live = node->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drive/live/joint_states", 10,
+  auto live = node->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drivetrain/live/joint_states", 10,
     [&](const sensor_msgs::msg::JointState &) { ++live_count; });
-  auto state = node->create_subscription<std_msgs::msg::Bool>("/drivetrain/telemetry_live", 10,
+  auto state = node->create_subscription<std_msgs::msg::Bool>("/drivetrain/driver/telemetry_live", 10,
     [&](const std_msgs::msg::Bool & msg) { active = msg.data; });
   auto pump = [&](std::chrono::milliseconds duration) {
     const auto until = std::chrono::steady_clock::now() + duration;
@@ -187,9 +187,9 @@ TEST(TelemetryBackends, MockRelayForwardsDriverJointFeedback)
   int argc = 0; rclcpp::init(argc, nullptr);
   auto node = std::make_shared<rclcpp::Node>("mock_drive_relay_test");
   rover::telemetry::drive::MockBackend drive(*node);
-  auto input = node->create_publisher<sensor_msgs::msg::JointState>("/mock/drivetrain/joint_states", 10);
+  auto input = node->create_publisher<sensor_msgs::msg::JointState>("/drivetrain/telemetry/joint_states", 10);
   sensor_msgs::msg::JointState received;
-  auto output = node->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drive/joint_states", 10,
+  auto output = node->create_subscription<sensor_msgs::msg::JointState>("/telemetry/drivetrain/joint_states", 10,
     [&](const sensor_msgs::msg::JointState & message) { received = message; });
   sensor_msgs::msg::JointState sample;
   sample.name = {"front_left_wheel_joint"}; sample.velocity = {1.25};

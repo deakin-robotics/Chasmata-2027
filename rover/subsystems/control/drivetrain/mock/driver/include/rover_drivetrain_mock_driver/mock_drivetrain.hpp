@@ -20,19 +20,19 @@ class MockDrivetrain final
 public:
   explicit MockDrivetrain(rclcpp::Node & node) : node_(node)
   {
-    publisher_ = node.create_publisher<sensor_msgs::msg::JointState>("/mock/drivetrain/joint_states", 10);
-    commands_ = node.create_publisher<sensor_msgs::msg::JointState>("/mock/drivetrain/commands", 10);
-    temperatures_ = node.create_publisher<std_msgs::msg::Int32MultiArray>("/mock/drivetrain/temperature_raw", 10);
-    currents_ = node.create_publisher<std_msgs::msg::Int32MultiArray>("/mock/drivetrain/current_raw", 10);
-    odometry_ = node.create_publisher<nav_msgs::msg::Odometry>("/mock/drivetrain/odometry", 10);
-    linear_commands_ = node.create_publisher<geometry_msgs::msg::TwistStamped>("/mock/drivetrain/linear_command", 10);
-    faults_ = node.create_publisher<std_msgs::msg::Int32MultiArray>("/mock/drivetrain/fault_raw", rclcpp::QoS(4).reliable().transient_local());
-    fault_injection_ = node.create_subscription<std_msgs::msg::Int32MultiArray>("/mock/drive/fault", 10,
+    publisher_ = node.create_publisher<sensor_msgs::msg::JointState>("/drivetrain/telemetry/joint_states", 10);
+    commands_ = node.create_publisher<sensor_msgs::msg::JointState>("/drivetrain/telemetry/commands", 10);
+    temperatures_ = node.create_publisher<std_msgs::msg::Int32MultiArray>("/drivetrain/telemetry/temperature_raw", 10);
+    currents_ = node.create_publisher<std_msgs::msg::Int32MultiArray>("/drivetrain/telemetry/current_raw", 10);
+    odometry_ = node.create_publisher<nav_msgs::msg::Odometry>("/drivetrain/telemetry/odometry", 10);
+    linear_commands_ = node.create_publisher<geometry_msgs::msg::TwistStamped>("/drivetrain/telemetry/linear_command", 10);
+    faults_ = node.create_publisher<std_msgs::msg::Int32MultiArray>("/drivetrain/telemetry/fault_raw", rclcpp::QoS(4).reliable().transient_local());
+    fault_injection_ = node.create_subscription<std_msgs::msg::Int32MultiArray>("/drivetrain/mock/fault", 10,
       [this](const std_msgs::msg::Int32MultiArray & message) {
         if (message.data.size() != 2 || message.data[0] < 0 || message.data[0] >= 4 || message.data[1] < 0 || message.data[1] > 65535) return;
         simulated_faults_[static_cast<std::size_t>(message.data[0])] = message.data[1];
       });
-    subscriber_ = node.create_subscription<std_msgs::msg::Float64MultiArray>("/mock/drivetrain/wheel_commands", 10,
+    subscriber_ = node.create_subscription<std_msgs::msg::Float64MultiArray>("/drivetrain/driver/wheel_commands", 10,
       [this](const std_msgs::msg::Float64MultiArray & message) {
         if (message.data.size() != 4 ||
             !std::all_of(message.data.begin(), message.data.end(), [](double v) { return std::isfinite(v); })) return;
@@ -78,7 +78,7 @@ public:
       linear.twist.linear.x = (targets[0] + targets[1] + targets[2] + targets[3]) * 0.025;
       linear_commands_->publish(linear);
     });
-    live_subscriber_ = node.create_subscription<std_msgs::msg::Bool>("/drivetrain/telemetry_live", 10,
+    live_subscriber_ = node.create_subscription<std_msgs::msg::Bool>("/drivetrain/driver/telemetry_live", 10,
       [this](const std_msgs::msg::Bool & message) { live_ = message.data; });
     temperature_timer_ = node.create_wall_timer(std::chrono::milliseconds(100), [this] {
       const auto now = std::chrono::steady_clock::now();

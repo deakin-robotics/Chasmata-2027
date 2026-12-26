@@ -24,19 +24,19 @@ protected:
   {
     rover_ = std::make_shared<rclcpp::Node>("real_drive_test_rover");
     driver_ = std::make_shared<rclcpp::Node>("real_drive_test_manager");
-    hardware_service_ = driver_->create_service<Hardware>("/drivetrain/controller_manager/list_hardware_components",
+    hardware_service_ = driver_->create_service<Hardware>("/drivetrain/driver/controller_manager/list_hardware_components",
       [this](const std::shared_ptr<Hardware::Request>, std::shared_ptr<Hardware::Response> response) {
         controller_manager_msgs::msg::HardwareComponentState item;
         item.name = "DCRDrivetrain"; item.state.label = hardware_active_ ? "active" : "unconfigured";
         response->component.push_back(item);
       });
-    controller_service_ = driver_->create_service<Controllers>("/drivetrain/controller_manager/list_controllers",
+    controller_service_ = driver_->create_service<Controllers>("/drivetrain/driver/controller_manager/list_controllers",
       [this](const std::shared_ptr<Controllers::Request>, std::shared_ptr<Controllers::Response> response) {
         controller_manager_msgs::msg::ControllerState manual; manual.name = "wheel_velocity_controller"; manual.state = manual_active_ ? "active" : "inactive";
         controller_manager_msgs::msg::ControllerState velocity; velocity.name = "diff_drive_controller"; velocity.state = manual_active_ ? "inactive" : "active";
         response->controller = {manual, velocity};
       });
-    switch_service_ = driver_->create_service<Switch>("/drivetrain/controller_manager/switch_controller",
+    switch_service_ = driver_->create_service<Switch>("/drivetrain/driver/controller_manager/switch_controller",
       [this](const std::shared_ptr<Switch::Request> request, std::shared_ptr<Switch::Response> response) {
         ++switch_calls_;
         EXPECT_EQ(request->activate_controllers.size(), 1U);
@@ -51,9 +51,9 @@ protected:
         if (switch_ok_) manual_active_ = request->activate_controllers.at(0) == "wheel_velocity_controller";
         if (drop_hardware_after_switch_) hardware_active_ = false;
       });
-    commands_ = driver_->create_subscription<std_msgs::msg::Float64MultiArray>("/drivetrain/direct/wheel_speeds", 10,
+    commands_ = driver_->create_subscription<std_msgs::msg::Float64MultiArray>("/drivetrain/driver/direct/wheel_speeds", 10,
       [this](std_msgs::msg::Float64MultiArray::SharedPtr message) { received_ = message->data; ++command_count_; });
-    velocity_commands_ = driver_->create_subscription<geometry_msgs::msg::TwistStamped>("/drivetrain/diff_drive_controller/cmd_vel", 10,
+    velocity_commands_ = driver_->create_subscription<geometry_msgs::msg::TwistStamped>("/drivetrain/driver/diff_drive_controller/cmd_vel", 10,
       [this](geometry_msgs::msg::TwistStamped::SharedPtr message) { velocity_ = *message; ++velocity_count_; });
     backend_ = std::make_unique<rover::RealDriveBackend>(*rover_, 2.0, 0.1, 0.5);
     executor_.add_node(rover_); executor_.add_node(driver_);
@@ -293,7 +293,7 @@ TEST_F(RealDriveTest, ClearsConfirmationWhenHardwareIsInactiveAndRecovers)
   auto node = rover::make_rover_node(std::move(backend_));
   executor_.add_node(node);
   auto modes = driver_->create_publisher<std_msgs::msg::String>("/fma/drive/request", 10);
-  auto joy = driver_->create_publisher<sensor_msgs::msg::Joy>("/drive/joy", 10);
+  auto joy = driver_->create_publisher<sensor_msgs::msg::Joy>("/drivetrain/control/joy", 10);
   telemetry_interfaces::msg::FmaState latest;
   auto subscription = driver_->create_subscription<telemetry_interfaces::msg::FmaState>("/fma/state",
     rclcpp::QoS(1).reliable().transient_local(),

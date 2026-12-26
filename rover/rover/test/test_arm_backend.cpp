@@ -85,7 +85,7 @@ TEST_F(ArmBackendSelection, DisabledDriveRejectsModesAndDoesNotPublishWheelComma
   auto node = rover::make_rover_node(options);
   auto client = std::make_shared<rclcpp::Node>("disabled_drive_test_client");
   auto request = client->create_publisher<std_msgs::msg::String>("/fma/drive/request", 10);
-  auto joy = client->create_publisher<sensor_msgs::msg::Joy>("/drive/joy", 10);
+  auto joy = client->create_publisher<sensor_msgs::msg::Joy>("/drivetrain/control/joy", 10);
   telemetry_interfaces::msg::FmaState latest;
   auto sub = client->create_subscription<telemetry_interfaces::msg::FmaState>("/fma/state",
     rclcpp::QoS(1).reliable().transient_local(), [&](const telemetry_interfaces::msg::FmaState & msg) { latest = msg; });
@@ -107,8 +107,8 @@ TEST_F(ArmBackendSelection, DisabledDriveRejectsModesAndDoesNotPublishWheelComma
   sensor_msgs::msg::Joy input; input.axes = std::vector<float>(6, 1.0); input.buttons = std::vector<int32_t>(4, 0);
   joy->publish(input);
   std::this_thread::sleep_for(100ms); executor.spin_some();
-  EXPECT_EQ(client->count_publishers("/drivetrain/direct/wheel_speeds"), 0u);
-  EXPECT_EQ(client->count_publishers("/drivetrain/diff_drive_controller/cmd_vel"), 0u);
+  EXPECT_EQ(client->count_publishers("/drivetrain/driver/direct/wheel_speeds"), 0u);
+  EXPECT_EQ(client->count_publishers("/drivetrain/driver/diff_drive_controller/cmd_vel"), 0u);
   executor.remove_node(client); executor.remove_node(node);
 }
 

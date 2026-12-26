@@ -50,7 +50,7 @@ public:
         if (!value.name.empty() && value.name.size() == value.position.size() &&
             std::all_of(value.position.begin(), value.position.end(), [](double sample) { return std::isfinite(sample); })) last_arm_ = Clock::now();
       }));
-    subscriptions_.push_back(node.create_subscription<sensor_msgs::msg::JointState>("/telemetry/drive/joint_states", 10,
+    subscriptions_.push_back(node.create_subscription<sensor_msgs::msg::JointState>("/telemetry/drivetrain/joint_states", 10,
       [this](const sensor_msgs::msg::JointState & value) {
         if (!value.name.empty() && value.name.size() == value.velocity.size() &&
             std::all_of(value.velocity.begin(), value.velocity.end(), [](double sample) { return std::isfinite(sample); })) last_drive_ = Clock::now();
