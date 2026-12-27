@@ -5,6 +5,7 @@ import { ArmJointState } from '../ik/arm-ik-types';
 /** Stores authoritative arm feedback received from the rover. */
 @Service()
 export class ArmTelemetryService implements OnDestroy {
+  private readonly commandLifetimeMs = 1500;
   private expiry: ReturnType<typeof setTimeout> | undefined;
   private statusExpiry: ReturnType<typeof setTimeout> | undefined;
   private readonly feedbackStatusState = signal<boolean | null>(null);
@@ -67,14 +68,15 @@ export class ArmTelemetryService implements OnDestroy {
     return this.commandState()[this.jointIds[name]];
   }
 
-  setTrajectory(names: unknown, positions: unknown): void {
+  setTrajectory(names: unknown, positions: unknown, ageMs: unknown = 0): void {
     if (!Array.isArray(names) || !Array.isArray(positions) || names.length !== positions.length) return;
     if (names.length === 0) {
-      if (this.trajectoryExpiry) clearTimeout(this.trajectoryExpiry);
-      this.trajectoryExpiry = undefined;
-      this.trajectoryState.set({});
+      this.clearTrajectory();
       return;
     }
+    const remainingMs = this.remainingCommandLifetime(ageMs);
+    if (remainingMs === null) return;
+    if (remainingMs === 0) { this.clearTrajectory(); return; }
     const values: Record<string, number> = {};
     names.forEach((name, index) => {
       const value = positions[index];
@@ -83,25 +85,44 @@ export class ArmTelemetryService implements OnDestroy {
     if (!Object.keys(values).length) return;
     this.trajectoryState.set(values);
     if (this.trajectoryExpiry) clearTimeout(this.trajectoryExpiry);
-    this.trajectoryExpiry = setTimeout(() => { this.trajectoryState.set({}); this.trajectoryExpiry = undefined; }, 1500);
+    this.trajectoryExpiry = setTimeout(() => this.clearTrajectory(), remainingMs);
   }
 
-  setCommand(id: unknown, mode: unknown, value: unknown): void {
+  setCommand(id: unknown, mode: unknown, value: unknown, ageMs: unknown = 0): void {
     if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0 ||
         typeof mode !== 'number' || ![0, 1, 2].includes(mode) ||
         typeof value !== 'number' || !Number.isFinite(value)) return;
-    const previous = this.commandExpiry.get(id);
-    if (previous) clearTimeout(previous);
     if (mode === 0) {
-      this.commandState.update((values) => { const next = { ...values }; delete next[id]; return next; });
-      this.commandExpiry.delete(id);
+      this.clearCommand(id);
       return;
     }
+    const remainingMs = this.remainingCommandLifetime(ageMs);
+    if (remainingMs === null) return;
+    if (remainingMs === 0) { this.clearCommand(id); return; }
+    const previous = this.commandExpiry.get(id);
+    if (previous) clearTimeout(previous);
     this.commandState.update((values) => ({ ...values, [id]: { mode, value } }));
     this.commandExpiry.set(id, setTimeout(() => {
-      this.commandState.update((values) => { const next = { ...values }; delete next[id]; return next; });
-      this.commandExpiry.delete(id);
-    }, 1500));
+      this.clearCommand(id);
+    }, remainingMs));
+  }
+
+  private remainingCommandLifetime(ageMs: unknown): number | null {
+    if (typeof ageMs !== 'number' || !Number.isFinite(ageMs) || ageMs < 0) return null;
+    return Math.max(0, this.commandLifetimeMs - ageMs);
+  }
+
+  private clearTrajectory(): void {
+    if (this.trajectoryExpiry) clearTimeout(this.trajectoryExpiry);
+    this.trajectoryExpiry = undefined;
+    this.trajectoryState.set({});
+  }
+
+  private clearCommand(id: number): void {
+    const previous = this.commandExpiry.get(id);
+    if (previous) clearTimeout(previous);
+    this.commandState.update((values) => { const next = { ...values }; delete next[id]; return next; });
+    this.commandExpiry.delete(id);
   }
 
   setMotorStatus(id: unknown, temperature: unknown, current: unknown, speed?: unknown, angle?: unknown): void {

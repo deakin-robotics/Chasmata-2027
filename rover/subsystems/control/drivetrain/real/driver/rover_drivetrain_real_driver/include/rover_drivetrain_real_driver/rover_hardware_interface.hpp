@@ -161,7 +161,7 @@ private:
   std::atomic<bool> worker_late_{false};
   std::atomic<bool> urgent_stop_{false};
   std::int64_t worker_cycle_started_ns_{0};
-  std::int64_t last_command_ns_{0};
+  std::atomic<std::int64_t> last_command_ns_{0};
 
   std::array<std::uint16_t, WHEEL_COUNT> raw_speed_state_{};
   std::array<bool, WHEEL_COUNT> raw_speed_state_valid_{};

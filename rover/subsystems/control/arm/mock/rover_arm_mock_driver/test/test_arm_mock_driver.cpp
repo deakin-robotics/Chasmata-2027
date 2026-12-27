@@ -28,7 +28,8 @@ TEST(ArmMockDriver, ClampsCommandsAndReportsJointState)
   EXPECT_DOUBLE_EQ(latest.position[0], 3.228859116);
   EXPECT_EQ(latest.name.size(), 6u);
   ASSERT_EQ(latest.velocity.size(), 6u);
-  for (const auto velocity : latest.velocity) EXPECT_DOUBLE_EQ(velocity, 0.0);
+  EXPECT_GT(latest.velocity[0], 0.0);
+  for (std::size_t i = 1; i < latest.velocity.size(); ++i) EXPECT_DOUBLE_EQ(latest.velocity[i], 0.0);
   executor.remove_node(client); executor.remove_node(driver);
 }
 

@@ -533,7 +533,7 @@ void RoverHardwareInterface::startBusWorker()
   worker_running_ = true;
   worker_late_.store(false);
   urgent_stop_.store(false);
-  last_command_ns_ = steadyNowNs();
+  last_command_ns_.store(steadyNowNs(), std::memory_order_relaxed);
   bus_worker_ = std::thread(&RoverHardwareInterface::busWorkerLoop, this);
 #endif
 }
@@ -559,7 +559,8 @@ void RoverHardwareInterface::busWorkerLoop()
       worker_wake_.wait_until(lock, next, [this] { return worker_stopping_.load() || urgent_stop_.load(); });
       if (worker_stopping_) return;
       worker_commands_ = pending_commands_;
-      if (steadyNowNs() - last_command_ns_ > static_cast<std::int64_t>(timing_.late_trigger_ms * 1e6)) worker_late_.store(true);
+      if (steadyNowNs() - last_command_ns_.load(std::memory_order_relaxed) >
+        static_cast<std::int64_t>(timing_.late_trigger_ms * 1e6)) worker_late_.store(true);
     }
     const auto cycle_start = std::chrono::steady_clock::now();
     if (urgent_stop_.exchange(false)) {
@@ -578,7 +579,8 @@ void RoverHardwareInterface::busWorkerLoop()
     {
       std::lock_guard<std::mutex> lock(worker_snapshot_mutex_);
       worker_commands_ = pending_commands_;
-      if (steadyNowNs() - last_command_ns_ > static_cast<std::int64_t>(timing_.late_trigger_ms * 1e6)) worker_late_.store(true);
+      if (steadyNowNs() - last_command_ns_.load(std::memory_order_relaxed) >
+        static_cast<std::int64_t>(timing_.late_trigger_ms * 1e6)) worker_late_.store(true);
     }
     ReturnType write_result = ReturnType::ERROR;
     if (read_result == ReturnType::OK && worker_late_.load()) {

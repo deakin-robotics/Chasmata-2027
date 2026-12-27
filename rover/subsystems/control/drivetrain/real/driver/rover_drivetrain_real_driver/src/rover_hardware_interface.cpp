@@ -147,6 +147,7 @@ void RoverHardwareInterface::publishTelemetry(bool immediate)
   const auto node = get_node();
   if (!node) return;
   const auto now_ns = steadyNowNs();
+  const auto last_command_ns = last_command_ns_.load(std::memory_order_relaxed);
   const auto age_ms = [now_ns](std::int64_t stamp) -> std::uint32_t {
     if (stamp <= 0) return std::numeric_limits<std::uint32_t>::max();
     return static_cast<std::uint32_t>(std::min<std::int64_t>((now_ns - stamp) / 1'000'000LL,
@@ -213,7 +214,7 @@ void RoverHardwareInterface::publishTelemetry(bool immediate)
       (telemetry_communication_fault_ ? W::COMM_LOST : W::COMM_HEALTHY) : W::COMM_UNKNOWN;
     if (telemetry_commands_valid_[i]) {
       wheel.commanded_valid = true;
-      wheel.commanded_age_ms = age_ms(last_command_ns_);
+      wheel.commanded_age_ms = age_ms(last_command_ns);
       wheel.commanded_speed_rad_s = telemetry_commands_[i];
       message.commands.name.push_back(wheels_[i].joint_name);
       message.commands.velocity.push_back(telemetry_commands_[i]);
@@ -224,7 +225,7 @@ void RoverHardwareInterface::publishTelemetry(bool immediate)
   message.wheel_states_age_ms = all_speeds_valid ? 0U : std::numeric_limits<std::uint32_t>::max();
   if (!all_speeds_valid) message.wheel_states = sensor_msgs::msg::JointState{};
   message.commands_valid = std::all_of(telemetry_commands_valid_.begin(), telemetry_commands_valid_.end(), [](bool v) { return v; });
-  message.commands_age_ms = message.commands_valid ? age_ms(last_command_ns_) : std::numeric_limits<std::uint32_t>::max();
+  message.commands_age_ms = message.commands_valid ? age_ms(last_command_ns) : std::numeric_limits<std::uint32_t>::max();
   if (!message.commands_valid) message.commands = sensor_msgs::msg::JointState{};
   if (rover_due) {
     rover_telemetry_publisher_->publish(message);
@@ -440,7 +441,7 @@ RoverHardwareInterface::write(
       [](double command) { return std::isfinite(command) && std::abs(command) <= 1e-6; });
     pending_commands_ = command_velocity_rad_s_;
     if (was_moving && stopping) { urgent_stop_.store(true); worker_wake_.notify_one(); }
-    last_command_ns_ = steadyNowNs();
+    last_command_ns_.store(steadyNowNs(), std::memory_order_relaxed);
     return hardware_interface::return_type::OK;
 #endif
   }

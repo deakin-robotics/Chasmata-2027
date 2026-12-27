@@ -64,7 +64,6 @@ void ArmMockDriver::on_command(const sensor_msgs::msg::JointState & command)
   joint_commands_ = command;
   joint_commands_.header.stamp = now();
   last_command_ = std::chrono::steady_clock::now();
-  publish_state();
 }
 
 void ArmMockDriver::on_fault(const std::shared_ptr<srv::SetFault::Request> request,
@@ -84,14 +83,20 @@ void ArmMockDriver::on_fault(const std::shared_ptr<srv::SetFault::Request> reque
 void ArmMockDriver::publish_state()
 {
   const auto now_steady = std::chrono::steady_clock::now();
+  const auto previous_positions = joint_state_.position;
+  const auto previous_velocities = velocities_;
+  const double elapsed = last_state_ == std::chrono::steady_clock::time_point{} ? 0.0 :
+    std::chrono::duration<double>(now_steady - last_state_).count();
   joint_state_ = sensor_msgs::msg::JointState{};
   joint_state_.header.stamp = now();
   for (size_t i = 0; i < names.size(); ++i) {
     const auto position = positions_.at(names[i]);
     joint_state_.name.emplace_back(names[i]);
     joint_state_.position.push_back(position);
-    velocities_[i] = 0.0;
-    accelerations_[i] = 0.0;
+    velocities_[i] = elapsed > 0.0 && previous_positions.size() == names.size() ?
+      (position - previous_positions[i]) / elapsed : 0.0;
+    accelerations_[i] = elapsed > 0.0 && previous_positions.size() == names.size() ?
+      (velocities_[i] - previous_velocities[i]) / elapsed : 0.0;
     joint_state_.velocity.push_back(velocities_[i]);
   }
   last_state_ = now_steady;

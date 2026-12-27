@@ -111,11 +111,11 @@ export class RosTelemetryBridge {
       const telemetry = message as {
         control_status_valid?: boolean; control_status_age_ms?: number;
         control_status?: { hardware_active?: unknown; feedback_fresh?: unknown; joint_names?: unknown; joint_can_ids?: unknown };
-        joint_commands_valid?: boolean; joint_commands?: JointStateMessage;
+        joint_commands_valid?: boolean; joint_commands_age_ms?: number; joint_commands?: JointStateMessage;
         motor_telemetry_valid?: boolean;
         motor_status?: Array<{ id?: unknown; temp?: unknown; current?: unknown; speed?: unknown; angle?: unknown }>;
         motor_detail?: Array<{ id?: unknown; busv?: unknown; busc?: unknown; mode?: unknown }>;
-        direct_commands_valid?: boolean;
+        direct_commands_valid?: boolean; direct_commands_age_ms?: number;
         direct_commands?: Array<{ id?: unknown; mode?: unknown; value?: unknown }>;
       };
       if (telemetry.control_status_valid && telemetry.control_status) {
@@ -125,7 +125,7 @@ export class RosTelemetryBridge {
       }
       if (telemetry.joint_commands_valid && telemetry.joint_commands) {
         liveReceived.add('arm_trajectory');
-        this.armTelemetry.setTrajectory(telemetry.joint_commands.name, telemetry.joint_commands.position);
+        this.armTelemetry.setTrajectory(telemetry.joint_commands.name, telemetry.joint_commands.position, telemetry.joint_commands_age_ms);
       }
       if (telemetry.motor_telemetry_valid) {
         telemetry.motor_status?.forEach((motor) => {
@@ -139,7 +139,7 @@ export class RosTelemetryBridge {
       }
       if (telemetry.direct_commands_valid) telemetry.direct_commands?.forEach((command) => {
         if (typeof command.id === 'number') liveReceived.add(`arm_command:${command.id}`);
-        this.armTelemetry.setCommand(command.id, command.mode, command.value);
+        this.armTelemetry.setCommand(command.id, command.mode, command.value, telemetry.direct_commands_age_ms);
       });
     });
     const recoveryTopic = new Topic({ ros: client, name: '/telemetry/recovery_snapshot', messageType: 'shared_telemetry_interfaces/msg/RecoverySnapshot' });
