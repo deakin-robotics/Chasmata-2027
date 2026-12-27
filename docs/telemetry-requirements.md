@@ -3,9 +3,9 @@
 This document defines the telemetry required by the GUI/base station for the
 Functional Mode Annunciator (FMA), Electronic Centralized Advisory Monitor
 (ECAM), and System Display (SD) pages. It defines what the GUI needs to
-receive. The selected subsystem driver publishes drivetrain aggregates; Rover
-monitors them, manages GUI telemetry demand, and publishes the recovery
-snapshot.
+receive. The selected ARM and drivetrain drivers assemble their aggregates;
+Rover monitors the 1 Hz streams, manages GUI telemetry demand, and publishes the
+recovery snapshot.
 
 ## Delivery rules
 
@@ -33,7 +33,7 @@ The selected mock or real drivetrain driver publishes
   enabled. The GUI consumes this stream for the DRIVE page.
 
 While the DRIVE page is open, each GUI instance publishes a
-`shared_telemetry_interfaces/msg/DriveTelemetryDemand` lease on
+`shared_telemetry_interfaces/msg/TelemetryDemand` lease on
 `/drivetrain/telemetry/high_rate_request`, with a unique `client_id` and
 `active=true`, refreshing it every second. When the page closes, it publishes
 `active=false`. Rover combines leases and expires a client after three seconds
@@ -45,6 +45,26 @@ The `DrivetrainTelemetry` message carries field validity and sample ages. The
 GUI must render fields as unavailable or unknown when their validity is false
 or their sample is stale. Fields the selected driver cannot provide remain
 invalid; the driver must not substitute zero values for missing measurements.
+
+### ARM telemetry topics
+
+The selected ARM driver publishes `/arm/telemetry/mission_control/joint_states` continuously
+at 10 Hz as `sensor_msgs/msg/JointState`. It provides position and velocity
+feedback for the mission-control arm model, Rover mock control, and MoveIt.
+
+The driver publishes the same `rover_arm_interfaces/msg/ArmTelemetry` aggregate
+on two topics:
+
+- `/arm/telemetry/rover` at 1 Hz, with immediate fault and safety updates for
+  Rover monitoring and recovery.
+- `/arm/telemetry/gui` at up to 10 Hz while the ARM detail page is open.
+
+Each GUI ARM detail page renews a
+`shared_telemetry_interfaces/msg/TelemetryDemand` lease on
+`/arm/telemetry/high_rate_request` every second and releases it when closed.
+Rover expires a client after three seconds without renewal and publishes
+`std_msgs/msg/Bool` on `/arm/driver/high_rate_enabled`. Aggregate fields carry
+validity and sample ages; unavailable values remain invalid.
 
 ### Immediate state-change updates
 
@@ -65,15 +85,16 @@ immediately whenever they change:
 - Camera availability changes.
 - ECAM active alert state.
 
-For drivetrain faults and safety state, the selected driver publishes the
-updated aggregate on `/drivetrain/telemetry/rover`; Rover consumes it and
-updates ECAM immediately.
+For subsystem faults and safety state, the selected driver immediately
+publishes its updated Rover aggregate. ARM drivers report ECAM codes through
+the existing ECAM reporter singleton; Rover uses subsystem aggregates for
+monitoring and recovery.
 
 ### 10 Hz dynamic telemetry
 
-The following dynamic telemetry has a 10 Hz target where available. For DRIVE,
-the GUI receives live updates only while the DRIVE page is open, capped at
-10 Hz and subject to bus capacity:
+The following dynamic telemetry has a 10 Hz target where available. DRIVE and
+ARM detail pages receive their aggregate live streams only while displayed,
+capped at 10 Hz and subject to bus capacity:
 
 - Commanded and actual wheel velocity.
 - Wheel position and odometry.
@@ -176,7 +197,7 @@ that do not yet have telemetry sources.
 | SD page | Required telemetry |
 |---|---|
 | `DRIVE` | Commanded/actual wheel velocity, planar odometry (position, heading and speed), and raw motor current/temperature from `/drivetrain/telemetry/gui`; use `/telemetry/recovery_snapshot` after reconnect. |
-| `ARM` | Joint position/velocity and commands; per-motor angle, speed, current, temperature, bus voltage/current and motor mode; planner state. Control mode, joint limits, and LAW/protection annunciation remain in the FMA. |
+| `ARM` | Continuous mission-control joint position/velocity; detail-page joint commands and per-motor angle, speed, current, temperature, bus voltage/current and motor mode; planner state. Control mode, joint limits, and LAW/protection annunciation remain in the FMA. |
 | `POWER` | Battery voltage/current, total power, and power-rail/subsystem health where available. |
 | `LINK` | Network latency, packet loss/link quality where available, ROS node/service health, controller connection, and watchdog state. |
 | `CAMERA` | Front, Arm, and Gimbal camera availability; stream health; reconnect state; latency where available; and Gimbal position/control state. Authoritative Gimbal ownership remains in the FMA. |
@@ -203,7 +224,7 @@ unavailable indicator instead.
 
 Control and GUI jointly define the semantic GUI-to-ROS contract, including the
 telemetry models, units, validity/staleness rules, and update behaviour. The
-selected drivetrain driver owns drivetrain telemetry assembly and publication.
-Rover owns lease aggregation, FMA/ECAM monitoring, and the recovery snapshot.
+selected ARM and drivetrain drivers own subsystem telemetry assembly and
+publication. Rover owns lease aggregation, FMA monitoring, and the recovery snapshot.
 Control owns hardware-specific CAN, RS485, camera-server, and safety
 implementation.

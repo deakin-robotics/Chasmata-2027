@@ -37,7 +37,10 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 | `/arm/control/handoff` | `rover_arm_real_driver/srv/ArmHandoff` | Verified, tokened joint ownership handoff |
 | `/arm/control/trajectory_gate` | `rover_arm_real_driver/srv/ArmTrajectoryGate` | Enable a newly accepted trajectory by goal UUID or inhibit it |
 | `/arm/control/lease` | `std_msgs/msg/UInt64` | Refresh the current ownership token |
-| `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Position in radians, speed in rad/s |
+| `/arm/telemetry/mission_control/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz position and velocity feedback for mission control and MoveIt |
+| `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate at 1 Hz and immediate fault/safety changes |
+| `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Detailed driver aggregate up to 10 Hz while ARM detail page is open |
+| `/arm/driver/high_rate_enabled` | `std_msgs/msg/Bool` | Rover demand state for the detailed GUI aggregate |
 | `/arm/control/status` | `shared_telemetry_interfaces/msg/ArmControlStatus` | Readiness, configured joint IDs and speed limits, and accepted direct-command request IDs |
 | `/motor_stat_1`, `/motor_stat_2` | `rover_arm_interfaces` telemetry | Per-motor encoder and controller status |
 
@@ -219,7 +222,8 @@ This starts the robot-state publisher, controller manager, joint-state broadcast
 ros2 control list_controllers
 ros2 topic echo /arm/control/status
 # Use separate terminals for continuous telemetry:
-ros2 topic echo /arm/telemetry/joint_states
+ros2 topic echo /arm/telemetry/mission_control/joint_states
+ros2 topic echo /arm/telemetry/rover
 ros2 topic echo /motor_stat_1
 ros2 topic echo /motor_stat_2
 ```
@@ -316,7 +320,7 @@ If feedback is lost for more than 250 ms, the driver latches inhibition and disc
 
 ### Fault and stop behavior
 
-The driver latches an arm wide inhibit if any configured joint has stale encoder or motor status (250 ms), a reported nonzero motor fault, an invalid/ambiguous encoder, measured overspeed, or if a CAN error frame arrives. It also latches on asserted, unknown or expired E-stop state (500 ms), expired direct command lease (250 ms), invalid controller target, direct control release, or lifecycle deactivation/error. Faults are reported in `/arm/control/status`; motor status details are published on `/motor_stat_1` and `/motor_stat_2`.
+The driver latches an arm wide inhibit if any configured joint has stale encoder or motor status (250 ms), a reported nonzero motor fault, an invalid/ambiguous encoder, measured overspeed, or if a CAN error frame arrives. It also latches on asserted, unknown or expired E-stop state (500 ms), expired direct command lease (250 ms), invalid controller target, direct control release, or lifecycle deactivation/error. Faults are reported in `/arm/control/status` and through the ECAM reporter singleton; complete status and motor data are assembled into `ArmTelemetry`. Raw motor status remains available on `/motor_stat_1` and `/motor_stat_2` for driver diagnostics.
 
 The status includes separate latched control, CAN and encoder fault flags. A later fault can set its flag even when another fault supplied the first `reason`; successful rearm clears the flags.
 

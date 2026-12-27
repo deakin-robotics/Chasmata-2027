@@ -155,13 +155,13 @@ describe('RosTelemetryBridge', () => {
       ({ topic }) => topic.ros === roverClient && topic.name === '/fma/state',
     )!;
     const roverJointStates = subscriptions.find(
-      ({ topic }) => topic.ros === roverClient && topic.name === '/telemetry/arm/joint_states',
+      ({ topic }) => topic.ros === roverClient && topic.name === '/arm/telemetry/mission_control/joint_states',
     )!;
 
     roverFma.callback(fmaMessage(DriveMode.Velocity));
     expect(getDriveMode(fmaState)).toBe(DriveMode.Velocity);
     expect(fmaState.hasFmaTelemetry()).toBe(true);
-    expect(subscriptions).toHaveLength(9);
+    expect(subscriptions).toHaveLength(5);
     expect(subscriptions.every(({ topic }) => topic.ros === roverClient)).toBe(true);
 
     const recovery = subscriptions.find(({ topic }) => topic.name === '/telemetry/recovery_snapshot')!;

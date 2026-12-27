@@ -11,7 +11,7 @@ TEST(ArmMockDriver, ClampsCommandsAndReportsJointState)
   auto driver = std::make_shared<rover_arm_mock_driver::ArmMockDriver>();
   auto client = std::make_shared<rclcpp::Node>("rover_arm_mock_driver_test_client");
   sensor_msgs::msg::JointState latest;
-  auto sub = client->create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10,
+  auto sub = client->create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/mission_control/joint_states", 10,
     [&](sensor_msgs::msg::JointState::ConstSharedPtr msg) { latest = *msg; });
   auto pub = client->create_publisher<sensor_msgs::msg::JointState>("/arm/driver/joint_commands", 10);
   rclcpp::executors::SingleThreadedExecutor executor;

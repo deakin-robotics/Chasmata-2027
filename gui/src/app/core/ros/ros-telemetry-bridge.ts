@@ -19,7 +19,7 @@ import { RosConnection } from './ros-connection';
 import { RosHeartbeatMonitor } from './ros-heartbeat-monitor';
 
 const FMA_STATE_TOPIC = '/fma/state';
-const JOINT_STATE_TOPIC = '/telemetry/arm/joint_states';
+const JOINT_STATE_TOPIC = '/arm/telemetry/mission_control/joint_states';
 const FMA_STATE_MESSAGE_TYPE = 'shared_telemetry_interfaces/msg/FmaState';
 const JOINT_STATE_MESSAGE_TYPE = 'sensor_msgs/JointState';
 
@@ -60,11 +60,7 @@ export class RosTelemetryBridge {
   private roverFmaTopic: Topic | null = null;
   private jointStateTopic: Topic | null = null;
   private driveTelemetryTopic: Topic | null = null;
-  private armStatusTopic: Topic | null = null;
-  private armMotorTopic: Topic | null = null;
-  private armMotorDetailTopic: Topic | null = null;
-  private armCommandTopic: Topic | null = null;
-  private armTrajectoryTopic: Topic | null = null;
+  private armTelemetryTopic: Topic | null = null;
   private recoveryTopic: Topic | null = null;
   private plannerTopic: Topic | null = null;
 
@@ -108,52 +104,48 @@ export class RosTelemetryBridge {
       name: '/drivetrain/telemetry/gui',
       messageType: 'rover_drivetrain_interfaces/msg/DrivetrainTelemetry',
     });
-    const armStatusTopic = new Topic({
-      ros: client,
-      name: '/telemetry/arm/status',
-      messageType: 'shared_telemetry_interfaces/msg/ArmControlStatus',
-    });
-    this.armStatusTopic = armStatusTopic;
-    armStatusTopic.subscribe((message) => {
-      if (this.rosConnection.client() !== client || this.armStatusTopic !== armStatusTopic || !this.heartbeatMonitor.roverAvailable()) return;
-      liveReceived.add('arm_status');
-      const status = message as { hardware_active?: unknown; feedback_fresh?: unknown; joint_names?: unknown; joint_can_ids?: unknown };
-      this.armTelemetry.setFeedbackStatus(status.hardware_active, status.feedback_fresh);
-      this.armTelemetry.setJointMapping(status.joint_names, status.joint_can_ids);
-    });
-    const armMotorTopic = new Topic({
-      ros: client, name: '/telemetry/arm/motor_status', messageType: 'rover_arm_interfaces/msg/MotorStat1',
-    });
-    this.armMotorTopic = armMotorTopic;
-    armMotorTopic.subscribe((message) => {
-      if (this.rosConnection.client() !== client || this.armMotorTopic !== armMotorTopic || !this.heartbeatMonitor.roverAvailable()) return;
-      const motor = message as { id?: unknown; temp?: unknown; current?: unknown; speed?: unknown; angle?: unknown };
-      if (typeof motor.id === 'number') liveReceived.add(`arm_motor:${motor.id}`);
-      this.armTelemetry.setMotorStatus(motor.id, motor.temp, motor.current, motor.speed, motor.angle);
-    });
-    const armMotorDetailTopic = new Topic({ ros: client, name: '/telemetry/arm/motor_detail', messageType: 'rover_arm_interfaces/msg/MotorStat2' });
-    this.armMotorDetailTopic = armMotorDetailTopic;
-    armMotorDetailTopic.subscribe((message) => {
-      if (this.rosConnection.client() !== client || this.armMotorDetailTopic !== armMotorDetailTopic || !this.heartbeatMonitor.roverAvailable()) return;
-      const motor = message as { id?: unknown; busv?: unknown; busc?: unknown; mode?: unknown };
-      if (typeof motor.id === 'number') liveReceived.add(`arm_motor_detail:${motor.id}`);
-      this.armTelemetry.setMotorDetail(motor.id, motor.busv, motor.busc, motor.mode);
-    });
-    const armCommandTopic = new Topic({ ros: client, name: '/telemetry/arm/commands', messageType: 'rover_arm_real_driver/msg/DirectDrive' });
-    this.armCommandTopic = armCommandTopic;
-    armCommandTopic.subscribe((message) => {
-      if (this.rosConnection.client() !== client || this.armCommandTopic !== armCommandTopic || !this.heartbeatMonitor.roverAvailable()) return;
-      const command = message as { id?: unknown; mode?: unknown; value?: unknown };
-      if (typeof command.id === 'number') liveReceived.add(`arm_command:${command.id}`);
-      this.armTelemetry.setCommand(command.id, command.mode, command.value);
-    });
-    const armTrajectoryTopic = new Topic({ ros: client, name: '/telemetry/arm/trajectory_commands', messageType: JOINT_STATE_MESSAGE_TYPE });
-    this.armTrajectoryTopic = armTrajectoryTopic;
-    armTrajectoryTopic.subscribe((message) => {
-      if (this.rosConnection.client() !== client || this.armTrajectoryTopic !== armTrajectoryTopic || !this.heartbeatMonitor.roverAvailable()) return;
-      liveReceived.add('arm_trajectory');
-      const command = message as JointStateMessage;
-      this.armTelemetry.setTrajectory(command.name, command.position);
+    const armTelemetryTopic = new Topic({ ros: client, name: '/arm/telemetry/gui', messageType: 'rover_arm_interfaces/msg/ArmTelemetry' });
+    this.armTelemetryTopic = armTelemetryTopic;
+    armTelemetryTopic.subscribe((message) => {
+      if (this.rosConnection.client() !== client || this.armTelemetryTopic !== armTelemetryTopic || !this.heartbeatMonitor.roverAvailable()) return;
+      const telemetry = message as {
+        control_status_valid?: boolean; control_status_age_ms?: number;
+        control_status?: { hardware_active?: unknown; feedback_fresh?: unknown; joint_names?: unknown; joint_can_ids?: unknown };
+        joint_states_valid?: boolean; joint_states_age_ms?: number; joint_states?: JointStateMessage;
+        joint_commands_valid?: boolean; joint_commands?: JointStateMessage;
+        motor_telemetry_valid?: boolean;
+        motor_status?: Array<{ id?: unknown; temp?: unknown; current?: unknown; speed?: unknown; angle?: unknown }>;
+        motor_detail?: Array<{ id?: unknown; busv?: unknown; busc?: unknown; mode?: unknown }>;
+        direct_commands_valid?: boolean;
+        direct_commands?: Array<{ id?: unknown; mode?: unknown; value?: unknown }>;
+      };
+      if (telemetry.control_status_valid && telemetry.control_status) {
+        liveReceived.add('arm_status');
+        this.armTelemetry.setFeedbackStatus(telemetry.control_status.hardware_active, telemetry.control_status.feedback_fresh);
+        this.armTelemetry.setJointMapping(telemetry.control_status.joint_names, telemetry.control_status.joint_can_ids);
+      }
+      if (telemetry.joint_states_valid && telemetry.joint_states) {
+        liveReceived.add('arm_joints');
+        this.handleJointStateMessage(telemetry.joint_states);
+      }
+      if (telemetry.joint_commands_valid && telemetry.joint_commands) {
+        liveReceived.add('arm_trajectory');
+        this.armTelemetry.setTrajectory(telemetry.joint_commands.name, telemetry.joint_commands.position);
+      }
+      if (telemetry.motor_telemetry_valid) {
+        telemetry.motor_status?.forEach((motor) => {
+          if (typeof motor.id === 'number') liveReceived.add(`arm_motor:${motor.id}`);
+          this.armTelemetry.setMotorStatus(motor.id, motor.temp, motor.current, motor.speed, motor.angle);
+        });
+        telemetry.motor_detail?.forEach((motor) => {
+          if (typeof motor.id === 'number') liveReceived.add(`arm_motor_detail:${motor.id}`);
+          this.armTelemetry.setMotorDetail(motor.id, motor.busv, motor.busc, motor.mode);
+        });
+      }
+      if (telemetry.direct_commands_valid) telemetry.direct_commands?.forEach((command) => {
+        if (typeof command.id === 'number') liveReceived.add(`arm_command:${command.id}`);
+        this.armTelemetry.setCommand(command.id, command.mode, command.value);
+      });
     });
     const recoveryTopic = new Topic({ ros: client, name: '/telemetry/recovery_snapshot', messageType: 'shared_telemetry_interfaces/msg/RecoverySnapshot' });
     this.recoveryTopic = recoveryTopic;
@@ -237,20 +229,12 @@ export class RosTelemetryBridge {
       fmaTopic.unsubscribe();
       jointStateTopic.unsubscribe();
       driveTelemetryTopic.unsubscribe();
-      armStatusTopic.unsubscribe();
-      armMotorTopic.unsubscribe();
-      armMotorDetailTopic.unsubscribe();
-      armCommandTopic.unsubscribe();
-      armTrajectoryTopic.unsubscribe();
+      armTelemetryTopic.unsubscribe();
       recoveryTopic.unsubscribe();
       if (this.roverFmaTopic === fmaTopic) this.roverFmaTopic = null;
       if (this.jointStateTopic === jointStateTopic) this.jointStateTopic = null;
       if (this.driveTelemetryTopic === driveTelemetryTopic) this.driveTelemetryTopic = null;
-      if (this.armStatusTopic === armStatusTopic) this.armStatusTopic = null;
-      if (this.armMotorTopic === armMotorTopic) this.armMotorTopic = null;
-      if (this.armMotorDetailTopic === armMotorDetailTopic) this.armMotorDetailTopic = null;
-      if (this.armCommandTopic === armCommandTopic) this.armCommandTopic = null;
-      if (this.armTrajectoryTopic === armTrajectoryTopic) this.armTrajectoryTopic = null;
+      if (this.armTelemetryTopic === armTelemetryTopic) this.armTelemetryTopic = null;
       if (this.recoveryTopic === recoveryTopic) this.recoveryTopic = null;
       this.armTelemetry.clear();
       this.driveTelemetry.clear();

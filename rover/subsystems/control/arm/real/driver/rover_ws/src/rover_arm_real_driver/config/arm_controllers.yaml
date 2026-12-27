@@ -6,9 +6,10 @@ controller_manager:
     arm_real_controller:
       type: joint_trajectory_controller/JointTrajectoryController
 
-# Joint state broadcaster is remapped to /arm/telemetry/joint_states in arm_control.launch.py
+# Joint state broadcaster publishes the continuous mission-control feedback topic.
 joint_state_broadcaster:
   ros__parameters:
+    publish_rate: 10.0
     interfaces:
       - position
       - velocity

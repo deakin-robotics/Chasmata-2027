@@ -21,7 +21,8 @@ flowchart LR
       bridge[nobleo_socketcan_bridge<br/>upstream package]
       motors[Six arm motors<br/>CAN IDs 0x01 to 0x06]
       telemetry[/motor_stat_1<br/>/motor_stat_2]
-      states[/arm/telemetry/joint_states]
+      states[/arm/telemetry/mission_control/joint_states]
+      aggregate[/arm/telemetry/rover<br/>/arm/telemetry/gui]
       status[/arm/control/status]
       cm --> trajectory
       trajectory -->|position commands| hw
@@ -101,9 +102,14 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](real/driver
 | `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Physically confirm calibrated encoder turn after feedback loss |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Control gated trajectory action in radians |
 | `/arm_real_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Internal driver trajectory controller |
-| `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Measured position (rad) and velocity (rad/s) |
+| `/arm/telemetry/mission_control/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz position and velocity feedback for mission control and MoveIt |
+| `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate at 1 Hz and immediate fault/safety changes |
+| `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Detailed aggregate up to 10 Hz while ARM detail page is open |
+| `/arm/telemetry/high_rate_request` | `shared_telemetry_interfaces/msg/TelemetryDemand` | GUI-to-Rover lease for detailed ARM telemetry |
+| `/arm/driver/high_rate_enabled` | `std_msgs/msg/Bool` | Rover-to-driver aggregate live telemetry demand |
 | `/motor_stat_1`, `/motor_stat_2` | `rover_arm_interfaces` messages | Motor encoder and controller telemetry |
 | `/arm/control/status` | `shared_telemetry_interfaces/msg/ArmControlStatus` | Driver readiness, feedback freshness and inhibit reason |
+| `/mock/arm/set_fault` | `rover_arm_mock_driver/srv/SetFault` | Mock-only, hardware-free fault injection for ECAM testing |
 | `/socketcan_bridge/tx`, `/socketcan_bridge/rx` | `can_msgs/msg/Frame` | CAN transport to and from the bridge |
 
 The driver latches inhibition on stale feedback/status (250 ms), reported motor fault, invalid or ambiguous encoder, overspeed, CAN error frame, asserted/unknown/stale E-stop, expired direct command, invalid controller target, and lifecycle shutdown/error. Inhibition requests zero speed and rejects motion. A stop request cannot cross a disconnected CAN bus or guarantee torque after power loss. The driver never homes automatically, resumes an old command after recovery, or clears motor faults automatically. See the commissioning guide for recovery steps and physical stop requirements.

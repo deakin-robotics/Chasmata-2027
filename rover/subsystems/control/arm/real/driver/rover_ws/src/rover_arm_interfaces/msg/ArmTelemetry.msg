@@ -1,0 +1,18 @@
+# Complete read-only ARM snapshot assembled by the selected driver.
+builtin_interfaces/Time stamp
+shared_telemetry_interfaces/ArmControlStatus control_status
+bool control_status_valid
+uint32 control_status_age_ms
+sensor_msgs/JointState joint_states
+bool joint_states_valid
+uint32 joint_states_age_ms
+sensor_msgs/JointState joint_commands
+bool joint_commands_valid
+uint32 joint_commands_age_ms
+MotorStat1[] motor_status
+MotorStat2[] motor_detail
+bool motor_telemetry_valid
+uint32 motor_telemetry_age_ms
+ArmCommand[] direct_commands
+bool direct_commands_valid
+uint32 direct_commands_age_ms

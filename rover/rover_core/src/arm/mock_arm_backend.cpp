@@ -15,7 +15,7 @@ MockArmBackend::MockArmBackend(rclcpp::Node & node, double delay_seconds)
     });
   orientation_publisher_ = node_.create_publisher<std_msgs::msg::UInt8>("/arm/ik/position_mode", rclcpp::QoS(1).reliable().transient_local());
   joint_command_publisher_ = node_.create_publisher<sensor_msgs::msg::JointState>("/arm/driver/joint_commands", 10);
-  joint_state_subscription_ = node_.create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10,
+  joint_state_subscription_ = node_.create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/mission_control/joint_states", 10,
     [this](sensor_msgs::msg::JointState::ConstSharedPtr message) { on_joint_state(*message); });
   subscriptions_.push_back(node_.create_subscription<std_msgs::msg::Bool>("/arm/ik/orientation_lock", 10,
     [this](std_msgs::msg::Bool::SharedPtr message) { orientation_locked_ = message->data; }));

@@ -7,14 +7,11 @@
 #include <map>
 #include <mutex>
 #include <vector>
-#include <rover_arm_interfaces/msg/motor_stat1.hpp>
-#include <rover_arm_interfaces/msg/motor_stat2.hpp>
-#include <rover_arm_real_driver/msg/direct_drive.hpp>
+#include <rover_arm_interfaces/msg/arm_telemetry.hpp>
 #include <geometry_msgs/msg/twist_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
-#include <std_msgs/msg/int32_multi_array.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <shared_telemetry_interfaces/msg/recovery_snapshot.hpp>
 #include <rover_drivetrain_interfaces/msg/drivetrain_telemetry.hpp>
@@ -37,26 +34,10 @@ public:
     publisher_ = node.create_publisher<shared_telemetry_interfaces::msg::RecoverySnapshot>("/telemetry/recovery_snapshot", qos);
     subscribe<shared_telemetry_interfaces::msg::FmaState>("/fma/state", qos, fma_);
     subscribe<shared_telemetry_interfaces::msg::EcamAlerts>("/ecam/alerts", qos, ecam_);
-    subscribe<sensor_msgs::msg::JointState>("/telemetry/arm/joint_states", 10, arm_joints_);
-    subscribe<shared_telemetry_interfaces::msg::ArmControlStatus>("/telemetry/arm/status", 10, arm_status_);
+    subscribe<rover_arm_interfaces::msg::ArmTelemetry>("/arm/telemetry/rover", 10, arm_);
     subscribe<shared_telemetry_interfaces::msg::ArmMoveItStatus>("/arm/ik/status", 10, arm_planner_);
     subscribe<std_msgs::msg::Bool>("/estop", 10, estop_);
-    subscribe<sensor_msgs::msg::JointState>("/telemetry/arm/trajectory_commands", 10, arm_trajectory_);
     subscribe<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/rover", 10, drive_);
-    subscriptions_.push_back(node.create_subscription<rover_arm_interfaces::msg::MotorStat1>("/telemetry/arm/motor_status", 100,
-      [this](const rover_arm_interfaces::msg::MotorStat1 & value) {
-        std::lock_guard<std::mutex> lock(mutex_); motors_[value.id] = {value, Clock::now()};
-      }));
-    subscriptions_.push_back(node.create_subscription<rover_arm_interfaces::msg::MotorStat2>("/telemetry/arm/motor_detail", 100,
-      [this](const rover_arm_interfaces::msg::MotorStat2 & value) {
-        std::lock_guard<std::mutex> lock(mutex_); motor_details_[value.id] = {value, Clock::now()};
-      }));
-    subscriptions_.push_back(node.create_subscription<rover_arm_real_driver::msg::DirectDrive>("/telemetry/arm/commands", 100,
-      [this](const rover_arm_real_driver::msg::DirectDrive & value) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (value.mode == rover_arm_real_driver::msg::DirectDrive::CONTROLLER) commands_.erase(value.id);
-        else commands_[value.id] = {value, Clock::now()};
-      }));
     timer_ = node.create_wall_timer(std::chrono::seconds(1), [this] { publish(); });
   }
 private:
@@ -74,11 +55,12 @@ private:
     std::lock_guard<std::mutex> lock(mutex_);
     output.fma_valid = fresh(fma_, 2500ms); if (output.fma_valid) output.fma = fma_.value;
     output.ecam_valid = fresh(ecam_, 3500ms); if (output.ecam_valid) output.ecam = ecam_.value;
-    output.arm_joint_valid = fresh(arm_joints_, 1000ms); if (output.arm_joint_valid) output.arm_joints = arm_joints_.value;
-    output.arm_status_valid = fresh(arm_status_, 2000ms); if (output.arm_status_valid) output.arm_status = arm_status_.value;
+    const bool arm_fresh = fresh(arm_, 2500ms);
+    output.arm_joint_valid = arm_fresh && arm_.value.joint_states_valid; if (output.arm_joint_valid) output.arm_joints = arm_.value.joint_states;
+    output.arm_status_valid = arm_fresh && arm_.value.control_status_valid; if (output.arm_status_valid) output.arm_status = arm_.value.control_status;
     output.arm_planner_valid = fresh(arm_planner_, 20000ms); if (output.arm_planner_valid) output.arm_planner = arm_planner_.value;
     output.global_estop_valid = fresh(estop_, 600ms); if (output.global_estop_valid) output.global_estop_asserted = estop_.value.data;
-    output.arm_trajectory_valid = fresh(arm_trajectory_, 1500ms); if (output.arm_trajectory_valid) output.arm_trajectory = arm_trajectory_.value;
+    output.arm_trajectory_valid = arm_fresh && arm_.value.joint_commands_valid; if (output.arm_trajectory_valid) output.arm_trajectory = arm_.value.joint_commands;
     const auto age_ms = [](const auto & sample) -> std::uint32_t {
       if (sample.received == Clock::time_point{}) return UINT32_MAX;
       return static_cast<std::uint32_t>(std::min<std::int64_t>(UINT32_MAX, std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - sample.received).count()));
@@ -111,20 +93,20 @@ private:
       output.drive_temperature_age_ms.fill(UINT32_MAX);
       output.drive_current_age_ms.fill(UINT32_MAX);
     }
-    for (const auto & [id, sample] : motors_) if (fresh(sample, 2500ms)) {
+    if (arm_fresh && arm_.value.motor_telemetry_valid) for (const auto & sample : arm_.value.motor_status) {
       shared_telemetry_interfaces::msg::RecoveryMotorStatus motor;
-      motor.id = id; motor.temperature = sample.value.temp; motor.current = sample.value.current;
-      motor.speed = sample.value.speed; motor.angle = sample.value.angle;
+      motor.id = sample.id; motor.temperature = sample.temp; motor.current = sample.current;
+      motor.speed = sample.speed; motor.angle = sample.angle;
       output.arm_motors.push_back(motor);
     }
-    for (const auto & [id, sample] : motor_details_) if (fresh(sample, 2500ms)) {
+    if (arm_fresh && arm_.value.motor_telemetry_valid) for (const auto & sample : arm_.value.motor_detail) {
       shared_telemetry_interfaces::msg::RecoveryMotorDetail detail;
-      detail.id = id; detail.bus_voltage = sample.value.busv; detail.bus_current = sample.value.busc; detail.mode = sample.value.mode;
+      detail.id = sample.id; detail.bus_voltage = sample.busv; detail.bus_current = sample.busc; detail.mode = sample.mode;
       output.arm_motor_details.push_back(detail);
     }
-    for (const auto & [id, sample] : commands_) if (fresh(sample, 1500ms)) {
+    if (arm_fresh && arm_.value.direct_commands_valid) for (const auto & sample : arm_.value.direct_commands) {
       shared_telemetry_interfaces::msg::RecoveryArmCommand command;
-      command.id = id; command.mode = sample.value.mode; command.value = sample.value.value;
+      command.id = sample.id; command.mode = sample.mode; command.value = sample.value;
       output.arm_commands.push_back(command);
     }
     output.unavailable_fields = {"power", "link", "camera", "system_diagnostics", "takeoff_config",
@@ -135,14 +117,10 @@ private:
   std::mutex mutex_;
   Sample<shared_telemetry_interfaces::msg::FmaState> fma_;
   Sample<shared_telemetry_interfaces::msg::EcamAlerts> ecam_;
-  Sample<sensor_msgs::msg::JointState> arm_joints_, arm_trajectory_;
+  Sample<rover_arm_interfaces::msg::ArmTelemetry> arm_;
   Sample<rover_drivetrain_interfaces::msg::DrivetrainTelemetry> drive_;
-  Sample<shared_telemetry_interfaces::msg::ArmControlStatus> arm_status_;
   Sample<shared_telemetry_interfaces::msg::ArmMoveItStatus> arm_planner_;
   Sample<std_msgs::msg::Bool> estop_;
-  std::map<std::int64_t, Sample<rover_arm_interfaces::msg::MotorStat1>> motors_;
-  std::map<std::int64_t, Sample<rover_arm_interfaces::msg::MotorStat2>> motor_details_;
-  std::map<std::uint32_t, Sample<rover_arm_real_driver::msg::DirectDrive>> commands_;
   rclcpp::Publisher<shared_telemetry_interfaces::msg::RecoverySnapshot>::SharedPtr publisher_;
   std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions_;
   rclcpp::TimerBase::SharedPtr timer_;

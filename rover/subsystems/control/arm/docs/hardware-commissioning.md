@@ -32,7 +32,7 @@ The shipped URDF uses the historical 1:1 mapping. Each commissioned joint has it
 
    ```bash
    ros2 service call /arm/confirm_folded_pose std_srvs/srv/Trigger '{}'
-   ros2 topic echo /arm/telemetry/joint_states --once
+   ros2 topic echo /arm/telemetry/mission_control/joint_states --once
    ```
 
    Capture requires fresh multi-turn position, stationary speed (within 0.05 joint rad/s), and fault-free status for every joint. It assigns each current motor count to its configured folded angle in one operation. Motor firmware settings stay intact and motion stays inhibited. The driver uses the same signed conversion for joint feedback, position targets and speed commands. Joint angles, travel limits and velocity limits remain in joint coordinates.
@@ -106,7 +106,7 @@ Bring up the real SocketCAN adapter separately at its verified bitrate. The hard
 ## Startup and recovery procedure
 
 1. Secure/support the arm; check adapter, bus termination, independent stop and motor configuration. Keep personnel outside the possible fall envelope.
-2. Start bridge and arm stack. Inspect `/arm/telemetry/joint_states`, motor telemetry and `/arm/control/status`. Confirm actual folded angles and signs before commanding motion.
+2. Start bridge and arm stack. Inspect `/arm/telemetry/mission_control/joint_states`, `/arm/telemetry/rover`, raw motor diagnostics and `/arm/control/status`. Confirm actual folded angles and signs before commanding motion.
 3. Resolve an ambiguous folded turn only through the supported physical check above. Correct controller faults using the confirmed motor procedure.
 4. Publish the current E-stop state from the live safety authority. To clear, maintain `false` continuously. Cancel active or canceling trajectory goals.
 5. Require at least 500 ms of healthy feedback, and a stationary arm. Call `/arm/rearm` (`std_srvs/srv/Trigger`). Check the response; a failure is not permission to move.

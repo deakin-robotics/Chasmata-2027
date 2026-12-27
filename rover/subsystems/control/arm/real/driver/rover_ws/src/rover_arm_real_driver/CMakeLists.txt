@@ -66,6 +66,7 @@ ament_target_dependencies(
   action_msgs
   urdf
   shared_telemetry_interfaces
+  shared_ecam_alerts
 )
 target_link_libraries(arm_hardware_interface rover_arm_real_driver_lib "${direct_drive_typesupport}")
 

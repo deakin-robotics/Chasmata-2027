@@ -3,7 +3,6 @@
 #include "../drive/real_drive_backend.hpp"
 #include "../arm/mock_arm_backend.hpp"
 #include "../arm/real_arm_backend.hpp"
-#include "../telemetry/arm/backend.hpp"
 
 namespace rover
 {
@@ -62,16 +61,16 @@ RoverNode::RoverNode(std::unique_ptr<DriveBackend> drive_backend, const rclcpp::
   else if (arm_backend == "disabled") arm_backend_ = std::make_unique<DisabledArmBackend>();
   else throw std::invalid_argument("arm_backend must be mock, real or disabled");
 
-  if (arm_backend == "mock") arm_telemetry_ = std::make_unique<telemetry::arm::MockBackend>(*this,
-    [this] { return arm_backend_->confirmed_mode_valid() ? arm_mode_ : std::string{}; });
-  else if (arm_backend == "real") arm_telemetry_ = std::make_unique<telemetry::arm::RealBackend>(*this);
   const auto drive_telemetry_backend = get_parameter("drive_backend").as_string();
 
   fault_monitor_ = std::make_unique<telemetry::FaultMonitor>(*this,
     arm_backend != "disabled", drive_telemetry_backend != "disabled", arm_backend == "real",
-    arm_backend == "real", drive_telemetry_backend == "real");
+    drive_telemetry_backend == "real");
   recovery_snapshot_ = std::make_unique<telemetry::RecoverySnapshot>(*this);
-  drive_live_demand_ = std::make_unique<telemetry::drive::LiveDemand>(*this);
+  drive_live_demand_ = std::make_unique<telemetry::LiveDemand>(*this,
+    "/drivetrain/telemetry/high_rate_request", "/drivetrain/driver/high_rate_enabled");
+  arm_live_demand_ = std::make_unique<telemetry::LiveDemand>(*this,
+    "/arm/telemetry/high_rate_request", "/arm/driver/high_rate_enabled");
 
   const auto retained = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
   fma_publisher_ = create_publisher<shared_telemetry_interfaces::msg::FmaState>("/fma/state", retained);

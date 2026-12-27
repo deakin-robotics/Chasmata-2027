@@ -17,6 +17,7 @@
 #include <action_msgs/msg/goal_status_array.hpp>
 #include <rover_arm_interfaces/msg/motor_stat1.hpp>
 #include <rover_arm_interfaces/msg/motor_stat2.hpp>
+#include <rover_arm_interfaces/msg/arm_telemetry.hpp>
 #include <can_msgs/msg/frame.hpp>
 #include <rover_arm_real_driver/msg/direct_drive.hpp>
 #include <rover_arm_real_driver/srv/arm_handoff.hpp>
@@ -27,6 +28,7 @@
 #include <std_msgs/msg/u_int64.hpp>
 #include <std_srvs/srv/trigger.hpp>
 #include <shared_telemetry_interfaces/msg/arm_control_status.hpp>
+#include <shared_ecam_alerts/reporter.hpp>
 
 #include "rover_arm_real_driver/motor.hpp"
 
@@ -61,10 +63,14 @@ struct JointInfo {
   std::chrono::steady_clock::time_point pending_feedback_time{};
   std::chrono::steady_clock::time_point last_direct_command{};
   double temperature = 0.0;     // NEW (from MotorStat1.temp)
+  double current = 0.0;
+  double speed_rpm = 0.0;
+  double angle_degrees = 0.0;
   double bus_voltage = 0.0;     // NEW (from MotorStat2.busv)
   double bus_current = 0.0;     // NEW (from MotorStat2.busc)
   std::string mode = "No Mode"; // NEW (from MotorStat2.mode)
   std::string fault = "";       // NEW (from MotorStat2.fault)
+  uint8_t fault_bits = 0;
   double position_command = 0.0;
   double last_position_command = 0.0;
   double estop_hold_position = 0.0;
@@ -161,6 +167,14 @@ private:
   rclcpp::Publisher<rover_arm_interfaces::msg::MotorStat2>::SharedPtr stat2_pub_;
   rclcpp::Publisher<shared_telemetry_interfaces::msg::ArmControlStatus>::SharedPtr
       status_pub_;
+  rclcpp::Publisher<rover_arm_interfaces::msg::ArmTelemetry>::SharedPtr rover_telemetry_pub_, gui_telemetry_pub_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr high_rate_sub_;
+  std::unique_ptr<shared_ecam_alerts::Reporter> ecam_reporter_;
+  std::atomic<bool> high_rate_enabled_{false};
+  bool telemetry_status_initialized_{false};
+  shared_telemetry_interfaces::msg::ArmControlStatus last_telemetry_status_;
+  std::array<uint8_t, 6> last_telemetry_fault_bits_{};
+  std::chrono::steady_clock::time_point last_rover_telemetry_{}, last_gui_telemetry_{};
 
   rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr
       trajectory_status_sub_;
@@ -187,6 +201,9 @@ private:
   bool all_feedback_fresh(std::chrono::steady_clock::time_point now) const;
   bool all_motor_status_safe(std::chrono::steady_clock::time_point now) const;
   void publish_status();
+  void publish_telemetry(const shared_telemetry_interfaces::msg::ArmControlStatus &status,
+                         std::chrono::steady_clock::time_point now);
+  void report_ecam(const shared_telemetry_interfaces::msg::ArmControlStatus &status);
 };
 
 } // namespace rover_arm_real_driver

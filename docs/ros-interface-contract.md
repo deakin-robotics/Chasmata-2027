@@ -201,7 +201,7 @@ purpose: Provides live drivetrain data while a GUI displays the DRIVE page.
 
 ```yaml
 topic: /drivetrain/telemetry/high_rate_request
-type: shared_telemetry_interfaces/msg/DriveTelemetryDemand
+type: shared_telemetry_interfaces/msg/TelemetryDemand
 publisher: Each GUI DRIVE page instance
 subscriber: Rover Control
 contract:
@@ -351,7 +351,7 @@ effort: []
 
 The Rover mock ARM backend publishes setpoints to rover_arm_mock_driver. The driver
 applies configured position limits and reports simulated positions on
-/arm/telemetry/joint_states. The real ARM backend uses /arm/direct_drive and
+/arm/telemetry/mission_control/joint_states. The real ARM backend uses /arm/direct_drive and
 the gated trajectory action instead of this mock-driver command topic.
 
 ### Real arm direct-drive command
@@ -510,13 +510,13 @@ state: PLANNING
 message: ""
 ```
 
-### Arm joint telemetry
+### Arm mission-control telemetry
 
 ```yaml
-topic: /arm/telemetry/joint_states
+topic: /arm/telemetry/mission_control/joint_states
 type: sensor_msgs/msg/JointState
 publisher: Selected mock or real arm driver
-subscriber: Rover Control and base-station MoveIt bridge
+subscriber: Rover Control, GUI mission control, and base-station MoveIt bridge
 contract:
   header:
     stamp: {sec: int32, nanosec: uint32}
@@ -530,36 +530,82 @@ behavior:
   joint_order: [base_joint, shoulder_joint, elbow_joint, yaw_joint, pitch_joint, roll_joint]
   position_and_velocity_length: 6
   position_and_velocity_order: name
-  publish_rate_hz_default: 10
+  publish_rate_hz: 10
   publish_on_state_change: true
   qos: {depth: 10}
-purpose: Actual Arm joint positions and velocities.
+purpose: Continuous joint positions and velocities needed by mission control.
 ```
 
-### Arm joint telemetry relay
+### Arm Rover telemetry
 
 ```yaml
-topic: /telemetry/arm/joint_states
-type: sensor_msgs/msg/JointState
-publisher: Rover Control
-subscriber: GUI
-contract: Same JointState payload as /arm/telemetry/joint_states.
+topic: /arm/telemetry/rover
+type: rover_arm_interfaces/msg/ArmTelemetry
+publisher: Selected mock or real arm driver
+subscriber: Rover Control
 behavior:
-  source: /arm/telemetry/joint_states
-  relay_without_reinterpreting_joint_values: true
-purpose: Relays selected-driver ARM joint state to the GUI telemetry graph.
+  publish_rate_hz: 1
+  publish_immediately_on_fault_or_safety_change: true
+  fields_include_validity_and_age: true
+purpose: Complete ARM health telemetry for monitoring, ECAM inputs, and recovery.
 ```
 
-Example message:
+### Arm GUI telemetry
 
 ```yaml
-header:
-  stamp: {sec: 123, nanosec: 456}
-  frame_id: ""
-name: [base_joint, shoulder_joint, elbow_joint, yaw_joint, pitch_joint, roll_joint]
-position: [0.0, 0.25, 0.5, 0.0, 0.0, 0.0]
-velocity: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-effort: []
+topic: /arm/telemetry/gui
+type: rover_arm_interfaces/msg/ArmTelemetry
+publisher: Selected mock or real arm driver
+subscriber: GUI ARM detail page
+contract: Same aggregate payload as /arm/telemetry/rover.
+behavior:
+  publish_while_high_rate_enabled: true
+  maximum_publish_rate_hz: 10
+  unavailable_fields: {valid: false, values: not_used_as_measurements}
+purpose: Provides detailed ARM motor, command, and control telemetry on page demand.
+```
+
+### ARM high-rate telemetry demand
+
+```yaml
+topic: /arm/telemetry/high_rate_request
+type: shared_telemetry_interfaces/msg/TelemetryDemand
+publisher: Each GUI ARM detail page instance
+subscriber: Rover Control
+contract:
+  client_id: {type: string, unique_per_gui_instance: true}
+  active: {type: bool}
+behavior:
+  refresh_rate_hz: 1
+  active: ARM_detail_page_is_open
+  inactive: ARM_detail_page_is_closed
+  client_expiry_seconds: 3
+  rover_aggregation: enabled_if_any_unexpired_client_is_active
+purpose: Lets Rover enable detailed ARM telemetry while an ARM detail page is displayed.
+```
+
+```yaml
+topic: /arm/driver/high_rate_enabled
+type: std_msgs/msg/Bool
+publisher: Rover Control
+subscriber: Selected mock or real arm driver
+contract: true while any ARM detail page lease is active.
+```
+
+The `ArmTelemetry` aggregate contains `control_status`, joint states and
+commands, per-motor telemetry, and direct commands. Every group includes
+validity and sample age. The driver publishes the same message type on both
+aggregate topics. `/arm/control/status` remains a separate control contract;
+`/arm/ik/status` remains BaseStation-owned planner status.
+
+Mock fault injection is a mock-only service:
+
+```yaml
+service: /mock/arm/set_fault
+type: rover_arm_mock_driver/srv/SetFault
+request: {motor_id: 1..6, fault_bits: 0..255}
+response: {success: bool, message: string}
+behavior: fault_bits_zero_clears_the_motor_fault
 ```
 
 ### Drive mode request

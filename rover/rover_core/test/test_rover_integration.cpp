@@ -58,7 +58,7 @@ protected:
       rclcpp::QoS(1).reliable().transient_local(), [this](shared_telemetry_interfaces::msg::FmaState::SharedPtr message) {
         fma_.push_back(*message);
       });
-    joint_subscription_ = client_->create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10,
+    joint_subscription_ = client_->create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/mission_control/joint_states", 10,
       [this](sensor_msgs::msg::JointState::SharedPtr message) { joints_.push_back(*message); });
     heartbeat_subscription_ = client_->create_subscription<std_msgs::msg::Empty>("/rover/heartbeat", 10,
       [this](std_msgs::msg::Empty::SharedPtr) { ++heartbeats_; });
@@ -130,32 +130,38 @@ protected:
 TEST_F(RoverIntegrationTest, MockSubsystemFaultsRaiseAndClearEcam)
 {
   auto drive = client_->create_publisher<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/rover", 10);
-  auto arm = client_->create_publisher<std_msgs::msg::Int32MultiArray>("/mock/arm/fault", 10);
+  auto arm = client_->create_client<rover_arm_mock_driver::srv::SetFault>("/mock/arm/set_fault");
   std::vector<std::string> codes;
   auto alerts = client_->create_subscription<shared_telemetry_interfaces::msg::EcamAlertSourceSnapshot>(
     "/ecam/alerts/source", rclcpp::QoS(1).reliable().transient_local(),
-    [&](const shared_telemetry_interfaces::msg::EcamAlertSourceSnapshot & message) { if (message.source == "rover") codes = message.active_codes; });
+    [&](const shared_telemetry_interfaces::msg::EcamAlertSourceSnapshot & message) { if (message.source == "arm-faults") codes = message.active_codes; });
   auto has = [&](const std::string & code) { return std::find(codes.begin(), codes.end(), code) != codes.end(); };
   rover_drivetrain_interfaces::msg::DrivetrainTelemetry drive_fault; drive_fault.wheels.resize(4);
   drive_fault.wheels[0].raw_fault_valid = true; drive_fault.wheels[0].raw_fault = 2;
-  std_msgs::msg::Int32MultiArray arm_fault; arm_fault.data = {1, 4};
+  ASSERT_TRUE(wait_for([&] { return arm->service_is_ready(); }, 2s));
+  auto set_fault = [&](std::uint8_t bits) {
+    auto request = std::make_shared<rover_arm_mock_driver::srv::SetFault::Request>();
+    request->motor_id = 1; request->fault_bits = bits;
+    arm->async_send_request(request);
+  };
   auto publish_until = [&](auto predicate) {
     const auto deadline = std::chrono::steady_clock::now() + 3s;
     while (std::chrono::steady_clock::now() < deadline) {
-      drive->publish(drive_fault); arm->publish(arm_fault);
+      drive->publish(drive_fault);
       if (wait_for(predicate, 20ms)) return true;
     }
     return predicate();
   };
+  set_fault(4);
   ASSERT_TRUE(publish_until([&] { return has("DRIVE_FL_OVERTEMPERATURE") && has("ARM_OVERTEMPERATURE"); }));
-  drive_fault.wheels[0].raw_fault = 0; arm_fault.data[1] = 0;
+  drive_fault.wheels[0].raw_fault = 0; set_fault(0);
   EXPECT_TRUE(publish_until([&] { return !has("DRIVE_FL_OVERTEMPERATURE") && !has("ARM_OVERTEMPERATURE"); }));
 }
 
 TEST_F(RoverIntegrationTest, MockArmTelemetryPublishesJointFeedback)
 {
   std::vector<sensor_msgs::msg::JointState> arm_samples;
-  auto arm_sub = client_->create_subscription<sensor_msgs::msg::JointState>("/telemetry/arm/joint_states", 10,
+  auto arm_sub = client_->create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/mission_control/joint_states", 10,
     [&](sensor_msgs::msg::JointState::SharedPtr message) { arm_samples.push_back(*message); });
   ASSERT_TRUE(wait_for([&] { return !arm_samples.empty(); }, 2s));
   EXPECT_EQ(arm_samples.back().name.size(), 6u);

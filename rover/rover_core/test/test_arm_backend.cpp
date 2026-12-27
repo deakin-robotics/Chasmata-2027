@@ -34,7 +34,7 @@ TEST_F(ArmBackendSelection, MockSelectionCreatesSimulatorEndpoints)
   auto action = rclcpp_action::create_client<control_msgs::action::FollowJointTrajectory>(client,
     "/arm_controller/follow_joint_trajectory");
   EXPECT_TRUE(action->wait_for_action_server(2s));
-  EXPECT_EQ(client->count_publishers("/arm/telemetry/joint_states"), 1u);
+  EXPECT_EQ(client->count_publishers("/arm/telemetry/mission_control/joint_states"), 1u);
 }
 
 TEST_F(ArmBackendSelection, InvalidSelectionFails)
@@ -71,7 +71,7 @@ TEST_F(ArmBackendSelection, DisabledRejectsModesWithoutArmEndpoints)
     ASSERT_TRUE(wait([&] { return latest.arm.rejected == mode; }));
     EXPECT_TRUE(latest.arm.confirmed.empty());
   }
-  EXPECT_EQ(client->count_publishers("/arm/telemetry/joint_states"), 0u);
+  EXPECT_EQ(client->count_publishers("/arm/telemetry/mission_control/joint_states"), 0u);
   EXPECT_EQ(client->count_publishers("/arm/direct_drive"), 0u);
   EXPECT_FALSE(action->action_server_is_ready());
   executor.remove_node(client); executor.remove_node(node);
@@ -149,7 +149,7 @@ TEST_F(ArmBackendSelection, RealBackendRejectsRequestsWithoutSimulatorEndpoints)
   }
   EXPECT_TRUE(rejected);
   EXPECT_TRUE(latest.arm.confirmed.empty());
-  EXPECT_EQ(client->count_publishers("/arm/telemetry/joint_states"), 0u);
+  EXPECT_EQ(client->count_publishers("/arm/telemetry/mission_control/joint_states"), 0u);
   EXPECT_TRUE(action->action_server_is_ready());
   EXPECT_EQ(client->count_publishers("/arm/direct_drive"), 1u);
   executor.remove_node(client); executor.remove_node(node);

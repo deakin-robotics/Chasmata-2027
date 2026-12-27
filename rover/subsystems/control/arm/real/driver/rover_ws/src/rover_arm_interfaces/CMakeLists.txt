@@ -9,11 +9,17 @@ endif()
 find_package(ament_cmake REQUIRED)
 
 find_package(rosidl_default_generators REQUIRED)
+find_package(builtin_interfaces REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(shared_telemetry_interfaces REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/MotorStat1.msg"
   "msg/MotorStat2.msg"
   "msg/MotorMove.msg"
   "msg/EeCommand.msg"
+  "msg/ArmCommand.msg"
+  "msg/ArmTelemetry.msg"
+  DEPENDENCIES builtin_interfaces sensor_msgs shared_telemetry_interfaces
 )
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)

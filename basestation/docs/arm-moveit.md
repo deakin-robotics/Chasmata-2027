@@ -24,7 +24,7 @@ GUI target pose
   -> Rover Control ownership gate
   -> /arm_real_controller/follow_joint_trajectory
   -> rover controller
-  -> /arm/telemetry/joint_states
+  -> /arm/telemetry/mission_control/joint_states
   -> GUI model viewer
 ```
 
