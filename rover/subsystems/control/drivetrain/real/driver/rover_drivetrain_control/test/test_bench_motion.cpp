@@ -298,7 +298,7 @@ void testTemperatureAndCurrentUseExistingBusWhileMoving()
     reads_by_address[0x00B6] > moving_current_before);
   auto observer = std::make_shared<rclcpp::Node>("bench_demand_observer");
   executor->add_node(observer);
-  auto live = observer->create_publisher<std_msgs::msg::Bool>("/drivetrain/driver/telemetry_live", 10);
+  auto live = observer->create_publisher<std_msgs::msg::Bool>("/drivetrain/driver/high_rate_enabled", 10);
   std_msgs::msg::Bool demand; demand.data = true;
   const auto before_live = reads_by_address[0x0096] + reads_by_address[0x00B6];
   for (int i = 0; i < 16; ++i) {

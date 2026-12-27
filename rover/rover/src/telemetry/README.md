@@ -48,12 +48,12 @@ ID, fault bits]` to `/mock/arm/fault` (IDs 1–6). Both use
 `std_msgs/msg/Int32MultiArray`. Set the second value to zero to clear that
 simulated fault. These inputs exist only in the mock telemetry backends.
 
-DRIVE viewers publish `/telemetry/drivetrain/demand` with a unique client ID and
-refresh it every second. The Rover expires missing clients after three seconds
-and publishes `/drivetrain/driver/telemetry_live` while any viewer remains. The
+DRIVE viewers publish `/drivetrain/telemetry/high_rate_request` with a unique client ID and
+refresh it every second. Rover expires missing clients after three seconds and
+publishes `/drivetrain/driver/high_rate_enabled` while any viewer remains. The
 active driver uses this state for optional polling in its existing bus scheduler.
 The selected mock or real driver assembles and publishes both aggregate streams.
-Rover only aggregates viewer leases and publishes `/drivetrain/driver/telemetry_live`;
+Rover only aggregates viewer leases and publishes `/drivetrain/driver/high_rate_enabled`;
 GUI subscribes directly to the GUI stream. Unsupported fields stay invalid, and
 neither telemetry stream accepts commands.
 Optional current and temperature polling uses a slower baseline without a viewer.

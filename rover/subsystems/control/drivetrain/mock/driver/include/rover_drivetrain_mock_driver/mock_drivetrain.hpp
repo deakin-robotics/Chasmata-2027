@@ -46,7 +46,7 @@ public:
         std::copy(message.data.begin(), message.data.end(), targets_.begin());
         last_input_ = Clock::now();
       });
-    live_subscriber_ = node.create_subscription<std_msgs::msg::Bool>("/drivetrain/driver/telemetry_live", 10,
+    live_subscriber_ = node.create_subscription<std_msgs::msg::Bool>("/drivetrain/driver/high_rate_enabled", 10,
       [this](const std_msgs::msg::Bool & message) { live_ = message.data; });
     timer_ = node.create_wall_timer(std::chrono::milliseconds(100), [this] { tick(); });
   }

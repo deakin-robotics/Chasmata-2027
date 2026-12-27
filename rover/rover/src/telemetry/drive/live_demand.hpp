@@ -13,8 +13,8 @@ class LiveDemand {
   using Clock = std::chrono::steady_clock;
 public:
   explicit LiveDemand(rclcpp::Node & node) : node_(node) {
-    state_ = node.create_publisher<std_msgs::msg::Bool>("/drivetrain/driver/telemetry_live", 10);
-    demand_ = node.create_subscription<telemetry_interfaces::msg::DriveTelemetryDemand>("/telemetry/drivetrain/demand", 100,
+    state_ = node.create_publisher<std_msgs::msg::Bool>("/drivetrain/driver/high_rate_enabled", 10);
+    demand_ = node.create_subscription<telemetry_interfaces::msg::DriveTelemetryDemand>("/drivetrain/telemetry/high_rate_request", 100,
       [this](const telemetry_interfaces::msg::DriveTelemetryDemand & msg) {
         if (msg.client_id.empty() || msg.client_id.size() > 128) return;
         std::lock_guard<std::mutex> lock(mutex_);

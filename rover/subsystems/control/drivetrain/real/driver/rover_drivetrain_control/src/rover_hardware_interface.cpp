@@ -103,7 +103,7 @@ RoverHardwareInterface::on_init(
 
   driver_ = std::make_unique<Bld305sDriver>(bus_config_);
   if (auto node = get_node()) {
-    live_demand_subscriber_ = node->create_subscription<std_msgs::msg::Bool>("/drivetrain/driver/telemetry_live", 10,
+    live_demand_subscriber_ = node->create_subscription<std_msgs::msg::Bool>("/drivetrain/driver/high_rate_enabled", 10,
       [this](const std_msgs::msg::Bool & msg) { live_demand_ns_.store(msg.data ? steadyNowNs() : 0); });
     odometry_subscriber_ = node->create_subscription<nav_msgs::msg::Odometry>(
       "/drivetrain/driver/diff_drive_controller/odom", 10,

@@ -111,12 +111,12 @@ TEST(TelemetryBackends, DriveDemandCombinesViewersAndExpiresLeases)
   int argc = 0; rclcpp::init(argc, nullptr);
   auto node = std::make_shared<rclcpp::Node>("drive_demand_test");
   rover::telemetry::drive::LiveDemand demand(*node);
-  auto requests = node->create_publisher<telemetry_interfaces::msg::DriveTelemetryDemand>("/telemetry/drivetrain/demand", 10);
+  auto requests = node->create_publisher<telemetry_interfaces::msg::DriveTelemetryDemand>("/drivetrain/telemetry/high_rate_request", 10);
   auto source = node->create_publisher<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/gui", 10);
   int live_count = 0; bool active = false;
   auto live = node->create_subscription<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/gui", 10,
     [&](const rover_drivetrain_interfaces::msg::DrivetrainTelemetry &) { ++live_count; });
-  auto state = node->create_subscription<std_msgs::msg::Bool>("/drivetrain/driver/telemetry_live", 10,
+  auto state = node->create_subscription<std_msgs::msg::Bool>("/drivetrain/driver/high_rate_enabled", 10,
     [&](const std_msgs::msg::Bool & msg) { active = msg.data; });
   auto last_gui_publish = std::chrono::steady_clock::time_point{};
   auto pump = [&](std::chrono::milliseconds duration) {
