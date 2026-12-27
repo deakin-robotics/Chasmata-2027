@@ -19,7 +19,7 @@ export class DrivePage implements OnDestroy {
   private readonly demandEffect = effect((onCleanup) => {
     const client = this.connection.client();
     if (!client || !this.heartbeat.roverAvailable()) return;
-    const topic = new Topic({ ros: client, name: '/drivetrain/telemetry/high_rate_request', messageType: 'telemetry_interfaces/msg/DriveTelemetryDemand' });
+    const topic = new Topic({ ros: client, name: '/drivetrain/telemetry/high_rate_request', messageType: 'shared_telemetry_interfaces/msg/DriveTelemetryDemand' });
     const send = (active: boolean) => topic.publish({ client_id: this.clientId, active });
     send(true);
     const timer = setInterval(() => send(true), 1000);

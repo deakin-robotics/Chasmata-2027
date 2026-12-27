@@ -6,7 +6,7 @@ import rclpy
 from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
 from std_msgs.msg import String
-from telemetry_interfaces.msg import ArmMoveItStatus
+from shared_telemetry_interfaces.msg import ArmMoveItStatus
 from tf2_ros import Buffer, TransformListener
 
 

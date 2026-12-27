@@ -1,0 +1,33 @@
+cmake_minimum_required(VERSION 3.8)
+project(rover_arm_mock_driver)
+
+if(NOT CMAKE_CXX_STANDARD)
+  set(CMAKE_CXX_STANDARD 17)
+endif()
+
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(sensor_msgs REQUIRED)
+
+add_library(rover_arm_mock_driver_core SHARED src/arm_mock_driver.cpp)
+set_target_properties(rover_arm_mock_driver_core PROPERTIES EXPORT_NAME rover_arm_mock_driver)
+target_include_directories(rover_arm_mock_driver_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+ament_target_dependencies(rover_arm_mock_driver_core rclcpp sensor_msgs)
+add_executable(rover_arm_mock_driver src/main.cpp)
+target_link_libraries(rover_arm_mock_driver rover_arm_mock_driver_core)
+ament_target_dependencies(rover_arm_mock_driver rclcpp)
+install(TARGETS rover_arm_mock_driver_core EXPORT export_rover_arm_mock_driver_core ARCHIVE DESTINATION lib LIBRARY DESTINATION lib)
+install(TARGETS rover_arm_mock_driver RUNTIME DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY include/ DESTINATION include)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_rover_arm_mock_driver test/test_arm_mock_driver.cpp)
+  ament_target_dependencies(test_rover_arm_mock_driver rclcpp sensor_msgs)
+  target_link_libraries(test_rover_arm_mock_driver rover_arm_mock_driver_core)
+endif()
+
+ament_export_targets(export_rover_arm_mock_driver_core HAS_LIBRARY_TARGET)
+ament_export_include_directories(include)
+ament_export_dependencies(rclcpp sensor_msgs)
+ament_package()

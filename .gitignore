@@ -2,8 +2,8 @@
 build/
 install/
 log/
-rover/rover/.env
-rover/rover/.env.drive
+rover/rover_core/.env
+rover/rover_core/.env.drive
 rover/subsystems/control/arm/real/driver/config/arm_hardware.yaml
 rover/subsystems/control/arm/real/driver/config/arm_manual.yaml
 rover/subsystems/control/arm/real/driver/config/robot_arm.urdf
@@ -14,5 +14,5 @@ old_code/
 __pycache__/
 *.py[cod]
 
-rover/rover/.env
-rover/rover/.env.drive
+rover/rover_core/.env
+rover/rover_core/.env.drive

@@ -15,7 +15,7 @@ import {
 } from './ecam-alert.types';
 
 const SOURCE_TOPIC = '/ecam/alerts/source';
-const SOURCE_MESSAGE_TYPE = 'telemetry_interfaces/msg/EcamAlertSourceSnapshot';
+const SOURCE_MESSAGE_TYPE = 'shared_telemetry_interfaces/msg/EcamAlertSourceSnapshot';
 const GUI_SOURCES = ['driver', 'ecam', 'arm'] as const;
 const ECAM_SNAPSHOT_QOS = {
   history: 'keep_last',

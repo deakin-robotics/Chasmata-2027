@@ -10,7 +10,7 @@ from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool, Empty
-from telemetry_interfaces.msg import ArmMoveItStatus
+from shared_telemetry_interfaces.msg import ArmMoveItStatus
 from tf2_ros import Buffer, TransformListener
 
 

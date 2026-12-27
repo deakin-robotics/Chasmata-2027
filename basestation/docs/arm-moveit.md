@@ -9,16 +9,16 @@ actual joint feedback.
 
 | Package | Role |
 | --- | --- |
-| `arm_moveit_config` | Robot description, joint limits, controller configuration, planning configuration, and launch file. |
-| `arm_moveit_bridge` | Connects GUI requests, MoveIt planning, rover trajectory execution, and status events. |
-| `arm_moveit_demo` | Developer command-line program for manually planning and optionally executing a test movement. |
+| `basestation_arm_moveit_config` | Robot description, joint limits, controller configuration, planning configuration, and launch file. |
+| `basestation_arm_moveit_bridge` | Connects GUI requests, MoveIt planning, rover trajectory execution, and status events. |
+| `basestation_arm_moveit_demo` | Developer command-line program for manually planning and optionally executing a test movement. |
 
 ## Position/IK flow
 
 ```text
 GUI target pose
   -> /arm/ik/target_pose
-  -> arm_moveit_bridge
+  -> basestation_arm_moveit_bridge
   -> MoveIt planning and time parameterization
   -> /arm_controller/follow_joint_trajectory
   -> Rover Control ownership gate
@@ -65,7 +65,7 @@ Leave the base-station stack running, then use another terminal:
 docker compose exec moveit2 bash -lc \
   'source /opt/ros/jazzy/setup.bash && \
    source /workspace/install/setup.bash && \
-   ros2 run arm_moveit_demo plan_and_execute'
+   ros2 run basestation_arm_moveit_demo plan_and_execute'
 ```
 
 Plan only, without sending a trajectory to the rover:
@@ -74,7 +74,7 @@ Plan only, without sending a trajectory to the rover:
 docker compose exec moveit2 bash -lc \
   'source /opt/ros/jazzy/setup.bash && \
    source /workspace/install/setup.bash && \
-   ros2 run arm_moveit_demo plan_and_execute --ros-args -p execute:=false'
+   ros2 run basestation_arm_moveit_demo plan_and_execute --ros-args -p execute:=false'
 ```
 
 | Parameter | Meaning | Default |
@@ -86,7 +86,7 @@ docker compose exec moveit2 bash -lc \
 
 ## Status events
 
-The bridge publishes `telemetry_interfaces/msg/ArmMoveItStatus` messages on
+The bridge publishes `shared_telemetry_interfaces/msg/ArmMoveItStatus` messages on
 `/arm/ik/status`:
 
 ```yaml

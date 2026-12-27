@@ -1,10 +1,10 @@
 # Rover arm control
 
-ROS 2 Jazzy control stack for the rover's six degree of freedom arm. The arm uses `ros2_control` and CAN. The end effector has a separate driver. Start with the [driver operating guide](real/driver/rover_ws/src/dcr_arm_driver/README.md) and [hardware commissioning guide](docs/hardware-commissioning.md).
+ROS 2 Jazzy control stack for the rover's six degree of freedom arm. The arm uses `ros2_control` and CAN. The end effector has a separate driver. Start with the [driver operating guide](real/driver/rover_ws/src/rover_arm_real_driver/README.md) and [hardware commissioning guide](docs/hardware-commissioning.md).
 
 The driver starts inhibited. Its default hardware profile disables motion. Mock tests do not establish that a gravity loaded physical arm will remain supported after CAN, motor power or torque loss. Keep physical motion disabled until the commissioning gates are satisfied.
 
-To assign the six motors, run `ros2 run dcr_arm_driver configure_arm_motors ~/arm-setup --interface can0` with one motor connected at a time. After assembly, the generated profile lets the operator register the physically folded arm in joint coordinates. [Motor setup and folded calibration](docs/hardware-commissioning.md#configure-the-six-arm-motors)
+To assign the six motors, run `ros2 run rover_arm_real_driver configure_arm_motors ~/arm-setup --interface can0` with one motor connected at a time. After assembly, the generated profile lets the operator register the physically folded arm in joint coordinates. [Motor setup and folded calibration](docs/hardware-commissioning.md#configure-the-six-arm-motors)
 
 ## Architecture
 
@@ -89,21 +89,21 @@ Both status replies are 8-byte frames from the responding motor's CAN ID. These 
 | `0xAE` | `data[6]` | `0` disabled; `1` voltage; `2` current; `3` speed; `4` position | Controller mode |
 | `0xAE` | `data[7]` | Bit flags: 0 voltage, 1 current, 2 temperature, 3 encoder, 6 hardware, 7 software | Faults |
 
-The A4/Ae response layout and units are implemented in [`motor.cpp`](real/driver/rover_ws/src/dcr_arm_driver/src/motor.cpp). Bytes not listed above are unused by this parser.
+The A4/Ae response layout and units are implemented in [`motor.cpp`](real/driver/rover_ws/src/rover_arm_real_driver/src/motor.cpp). Bytes not listed above are unused by this parser.
 
 ## Interfaces and safety behavior
 
 | Interface | Type | Purpose |
 | --- | --- | --- |
-| `/arm/direct_drive` | `dcr_arm_driver/msg/DirectDrive` | Per-joint direct position (degrees) or speed (RPM), refreshed at least 10 Hz |
+| `/arm/direct_drive` | `rover_arm_real_driver/msg/DirectDrive` | Per-joint direct position (degrees) or speed (RPM), refreshed at least 10 Hz |
 | `/estop` | `std_msgs/msg/Bool` | Live stop state; clear heartbeat expires after 500 ms |
 | `/arm/rearm` | `std_srvs/srv/Trigger` | Explicit recovery after healthy feedback, live clear E-stop and stationary arm |
 | `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Physically confirm calibrated encoder turn after feedback loss |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Control gated trajectory action in radians |
 | `/arm_real_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Internal driver trajectory controller |
 | `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Measured position (rad) and velocity (rad/s) |
-| `/motor_stat_1`, `/motor_stat_2` | `arm_interfaces` messages | Motor encoder and controller telemetry |
-| `/arm/control/status` | `telemetry_interfaces/msg/ArmControlStatus` | Driver readiness, feedback freshness and inhibit reason |
+| `/motor_stat_1`, `/motor_stat_2` | `rover_arm_interfaces` messages | Motor encoder and controller telemetry |
+| `/arm/control/status` | `shared_telemetry_interfaces/msg/ArmControlStatus` | Driver readiness, feedback freshness and inhibit reason |
 | `/socketcan_bridge/tx`, `/socketcan_bridge/rx` | `can_msgs/msg/Frame` | CAN transport to and from the bridge |
 
 The driver latches inhibition on stale feedback/status (250 ms), reported motor fault, invalid or ambiguous encoder, overspeed, CAN error frame, asserted/unknown/stale E-stop, expired direct command, invalid controller target, and lifecycle shutdown/error. Inhibition requests zero speed and rejects motion. A stop request cannot cross a disconnected CAN bus or guarantee torque after power loss. The driver never homes automatically, resumes an old command after recovery, or clears motor faults automatically. See the commissioning guide for recovery steps and physical stop requirements.
@@ -130,4 +130,4 @@ rover/subsystems/control/arm/
     `-- rover_ws/src/           # ros2_control and CAN stack
 ```
 
-The single-joint profile is an example with motion disabled and provisional limits. Calibrate it for the secured motor before enabling a local bench copy. The detailed commands, Docker build, mock setup, raw CAN inspection, direct control and fault recovery procedures are in the [driver README](real/driver/rover_ws/src/dcr_arm_driver/README.md).
+The single-joint profile is an example with motion disabled and provisional limits. Calibrate it for the secured motor before enabling a local bench copy. The detailed commands, Docker build, mock setup, raw CAN inspection, direct control and fault recovery procedures are in the [driver README](real/driver/rover_ws/src/rover_arm_real_driver/README.md).

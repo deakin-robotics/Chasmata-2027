@@ -201,7 +201,7 @@ purpose: Provides live drivetrain data while a GUI displays the DRIVE page.
 
 ```yaml
 topic: /drivetrain/telemetry/high_rate_request
-type: telemetry_interfaces/msg/DriveTelemetryDemand
+type: shared_telemetry_interfaces/msg/DriveTelemetryDemand
 publisher: Each GUI DRIVE page instance
 subscriber: Rover Control
 contract:
@@ -311,7 +311,7 @@ The mock integrates each nonzero Arm axis using a 0.02 second step and
 topic: /arm/driver/joint_commands
 type: sensor_msgs/msg/JointState
 publisher: Rover Control
-subscriber: arm_mock_driver
+subscriber: rover_arm_mock_driver
 contract:
   header: {type: std_msgs/msg/Header}
   name: {type: string[]}
@@ -349,7 +349,7 @@ velocity: []
 effort: []
 ```
 
-The Rover mock ARM backend publishes setpoints to arm_mock_driver. The driver
+The Rover mock ARM backend publishes setpoints to rover_arm_mock_driver. The driver
 applies configured position limits and reports simulated positions on
 /arm/telemetry/joint_states. The real ARM backend uses /arm/direct_drive and
 the gated trajectory action instead of this mock-driver command topic.
@@ -358,9 +358,9 @@ the gated trajectory action instead of this mock-driver command topic.
 
 ```yaml
 topic: /arm/direct_drive
-type: dcr_arm_driver/msg/DirectDrive
+type: rover_arm_real_driver/msg/DirectDrive
 publisher: Rover Control real ARM backend
-subscriber: dcr_arm_driver ArmHardwareInterface
+subscriber: rover_arm_real_driver ArmHardwareInterface
 contract:
   id: {type: uint32, meaning: configured_motor_CAN_ID}
   mode: {type: uint8, enum: [CONTROLLER, POSITION, SPEED]}
@@ -379,7 +379,7 @@ purpose: Sends the real ARM backend's per-motor manual command to the driver.
 topic: /arm/control/lease
 type: std_msgs/msg/UInt64
 publisher: Rover Control real ARM backend
-subscriber: dcr_arm_driver ArmHardwareInterface
+subscriber: rover_arm_real_driver ArmHardwareInterface
 contract:
   data: {type: uint64, meaning: current_arm_ownership_token}
 behavior:
@@ -392,8 +392,8 @@ purpose: Keeps the real ARM driver's current Rover-owned control session active.
 
 ```yaml
 topic: /arm/control/status
-type: telemetry_interfaces/msg/ArmControlStatus
-publisher: dcr_arm_driver ArmHardwareInterface
+type: shared_telemetry_interfaces/msg/ArmControlStatus
+publisher: rover_arm_real_driver ArmHardwareInterface
 subscriber: Rover Control real ARM backend
 contract: ArmControlStatus message fields.
 behavior:
@@ -486,7 +486,7 @@ pose:
 
 ```yaml
 topic: /arm/ik/status
-type: telemetry_interfaces/msg/ArmMoveItStatus
+type: shared_telemetry_interfaces/msg/ArmMoveItStatus
 publisher: Base-station MoveIt bridge
 subscriber: GUI Arm MoveIt provider
 contract:
@@ -682,7 +682,7 @@ publishes pending and confirmed states as its Control package processes them.
 
 ```yaml
 topic: /fma/state
-type: telemetry_interfaces/msg/FmaState
+type: shared_telemetry_interfaces/msg/FmaState
 publisher: Rover Control
 subscriber: >-
   Each GUI through its direct Rover ROSbridge connection
@@ -690,23 +690,23 @@ contract:
   schema: {type: string, const: dcr/fma-state/v1}
   sequence: {type: uint64}
   drive:
-    type: telemetry_interfaces/msg/FmaModeState
+    type: shared_telemetry_interfaces/msg/FmaModeState
     confirmed: {type: string, enum: [MANUAL, VELOCITY, MANAGED], absent: ""}
     pending: {type: string, enum: [MANUAL, VELOCITY, MANAGED], absent: ""}
     rejected: {type: string, absent: ""}
   arm:
-    type: telemetry_interfaces/msg/FmaModeState
+    type: shared_telemetry_interfaces/msg/FmaModeState
     confirmed: {type: string, enum: [MANUAL, POSITION, MANAGED, STOWED], absent: ""}
     pending: {type: string, enum: [MANUAL, POSITION, MANAGED, STOWED], absent: ""}
     rejected: {type: string, absent: ""}
   law: {type: string, enum: [NORMAL, ALTERNATE, DIRECT]}
   arm_override:
-    type: telemetry_interfaces/msg/ArmOverrideState
+    type: shared_telemetry_interfaces/msg/ArmOverrideState
     state: {type: string, enum: [INACTIVE, ACTIVE]}
     pending: {type: string, enum: [ENABLE, DISABLE], absent: ""}
   system: {type: string, enum: [GOOD, DEGRADED, FAULT, "E-STOP"]}
   gimbal_priority:
-    type: telemetry_interfaces/msg/FmaModeState
+    type: shared_telemetry_interfaces/msg/FmaModeState
     confirmed: {type: string, enum: [DRIVER, "ARM OPS"], absent: ""}
     pending: {type: string, enum: [DRIVER, "ARM OPS"], absent: ""}
     rejected: {type: string, absent: ""}
@@ -740,7 +740,7 @@ The mock reports `system: GOOD` and an empty string for
 
 ```yaml
 topic: /ecam/alerts/source
-type: telemetry_interfaces/msg/EcamAlertSourceSnapshot
+type: shared_telemetry_interfaces/msg/EcamAlertSourceSnapshot
 publisher: GUI source service or a Rover/BaseStation participant
 subscriber: Rover and BaseStation ECAM aggregators
 contract:
@@ -773,13 +773,13 @@ message replaces that source's previous code set.
 
 ```yaml
 topic: /ecam/alerts
-type: telemetry_interfaces/msg/EcamAlerts
+type: shared_telemetry_interfaces/msg/EcamAlerts
 publisher: Rover primary aggregator or BaseStation failover aggregator
 subscriber: GUI alert services and BaseStation aggregator
 contract:
   timestamp: {type: builtin_interfaces/msg/Time}
   authority: {type: string, enum: [rover, basestation]}
-  sources: {type: telemetry_interfaces/msg/EcamAlertSourceSnapshot[]}
+  sources: {type: shared_telemetry_interfaces/msg/EcamAlertSourceSnapshot[]}
 behavior:
   sources: latest_complete_snapshot_per_source
   active_codes: union_of_all_source_snapshots

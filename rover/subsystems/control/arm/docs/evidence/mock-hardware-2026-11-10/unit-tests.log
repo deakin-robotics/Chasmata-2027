@@ -1,21 +1,21 @@
-Starting >>> dcr_arm_driver
-Starting >>> rover_drivetrain_control
-Finished <<< rover_drivetrain_control [0.12s]
---- stderr: dcr_arm_driver
+Starting >>> rover_arm_real_driver
+Starting >>> rover_drivetrain_real_driver
+Finished <<< rover_drivetrain_real_driver [0.12s]
+--- stderr: rover_arm_real_driver
 Errors while running CTest
-Output from these tests are in: /tmp/verify_ws/build/dcr_arm_driver/Testing/Temporary/LastTest.log
+Output from these tests are in: /tmp/verify_ws/build/rover_arm_real_driver/Testing/Temporary/LastTest.log
 Use "--rerun-failed --output-on-failure" to re-run the failed cases verbosely.
 ---
-Finished <<< dcr_arm_driver [7.46s]	[ with test failures ]
+Finished <<< rover_arm_real_driver [7.46s]	[ with test failures ]
 
 Summary: 2 packages finished [7.62s]
-  1 package had stderr output: dcr_arm_driver
-  1 package had test failures: dcr_arm_driver
-build/dcr_arm_driver/Testing/20261110-0959/Test.xml: 1 test, 0 errors, 1 failure, 0 skipped
+  1 package had stderr output: rover_arm_real_driver
+  1 package had test failures: rover_arm_real_driver
+build/rover_arm_real_driver/Testing/20261110-0959/Test.xml: 1 test, 0 errors, 1 failure, 0 skipped
 - test_direct_drive
   <<< failure message
-    -- run_test.py: invoking following command in '/tmp/verify_ws/build/dcr_arm_driver':
-     - /tmp/verify_ws/build/dcr_arm_driver/test_direct_drive --gtest_output=xml:/tmp/verify_ws/build/dcr_arm_driver/test_results/dcr_arm_driver/test_direct_drive.gtest.xml
+    -- run_test.py: invoking following command in '/tmp/verify_ws/build/rover_arm_real_driver':
+     - /tmp/verify_ws/build/rover_arm_real_driver/test_direct_drive --gtest_output=xml:/tmp/verify_ws/build/rover_arm_real_driver/test_results/rover_arm_real_driver/test_direct_drive.gtest.xml
     Running main() from /opt/ros/jazzy/src/gtest_vendor/src/gtest_main.cc
     [==========] Running 6 tests from 1 test suite.
     [----------] Global test environment set-up.
@@ -33,49 +33,49 @@ build/dcr_arm_driver/Testing/20261110-0959/Test.xml: 1 test, 0 errors, 1 failure
     [INFO] [1794304776.647337572] [ArmHardwareInterface]: Activating...
     [INFO] [1794304776.651577800] [ArmHardwareInterface]: Arm activated
     [INFO] [1794304776.953854743] [ArmHardwareInterface]: Exported 2 command interfaces
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
     
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
     
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
     
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
     
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
     
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
     
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
@@ -95,7 +95,7 @@ build/dcr_arm_driver/Testing/20261110-0959/Test.xml: 1 test, 0 errors, 1 failure
     [INFO] [1794304778.686177591] [ArmHardwareInterface]: Activating...
     [INFO] [1794304778.688383232] [ArmHardwareInterface]: Arm activated
     [INFO] [1794304778.989829380] [ArmHardwareInterface]: Exported 2 command interfaces
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
@@ -115,7 +115,7 @@ build/dcr_arm_driver/Testing/20261110-0959/Test.xml: 1 test, 0 errors, 1 failure
     [INFO] [1794304779.910486714] [ArmHardwareInterface]: Activating...
     [INFO] [1794304779.912485404] [ArmHardwareInterface]: Arm activated
     [INFO] [1794304780.214929269] [ArmHardwareInterface]: Exported 2 command interfaces
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
@@ -135,7 +135,7 @@ build/dcr_arm_driver/Testing/20261110-0959/Test.xml: 1 test, 0 errors, 1 failure
     [INFO] [1794304780.629582465] [ArmHardwareInterface]: Activating...
     [INFO] [1794304780.631481697] [ArmHardwareInterface]: Arm activated
     [INFO] [1794304780.933842618] [ArmHardwareInterface]: Exported 2 command interfaces
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
@@ -155,7 +155,7 @@ build/dcr_arm_driver/Testing/20261110-0959/Test.xml: 1 test, 0 errors, 1 failure
     [INFO] [1794304781.247789833] [ArmHardwareInterface]: Activating...
     [INFO] [1794304781.250108137] [ArmHardwareInterface]: Arm activated
     [INFO] [1794304781.552917224] [ArmHardwareInterface]: Exported 2 command interfaces
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:218: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:218: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
@@ -177,7 +177,7 @@ build/dcr_arm_driver/Testing/20261110-0959/Test.xml: 1 test, 0 errors, 1 failure
     [INFO] [1794304782.573058336] [ArmHardwareInterface]: Exported 2 command interfaces
     [INFO] [1794304782.673728927] [ArmHardwareInterface]: Exported 2 command interfaces
     [WARN] [1794304782.673953619] [ArmHardwareInterface]: E-stop asserted; arm motion inhibited until a new command is issued
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
@@ -188,7 +188,7 @@ build/dcr_arm_driver/Testing/20261110-0959/Test.xml: 1 test, 0 errors, 1 failure
     [INFO] [1794304783.279362711] [ArmHardwareInterface]: Activating...
     [INFO] [1794304783.281550754] [ArmHardwareInterface]: Arm activated
     [INFO] [1794304783.584290770] [ArmHardwareInterface]: Exported 2 command interfaces
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144: Failure
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144: Failure
     Expected equality of these values:
       frames.size()
         Which is: 6
@@ -212,100 +212,100 @@ build/dcr_arm_driver/Testing/20261110-0959/Test.xml: 1 test, 0 errors, 1 failure
     
      6 FAILED TESTS
     -- run_test.py: return code 1
-    -- run_test.py: inject classname prefix into gtest result file '/tmp/verify_ws/build/dcr_arm_driver/test_results/dcr_arm_driver/test_direct_drive.gtest.xml'
-    -- run_test.py: verify result file '/tmp/verify_ws/build/dcr_arm_driver/test_results/dcr_arm_driver/test_direct_drive.gtest.xml'
+    -- run_test.py: inject classname prefix into gtest result file '/tmp/verify_ws/build/rover_arm_real_driver/test_results/rover_arm_real_driver/test_direct_drive.gtest.xml'
+    -- run_test.py: verify result file '/tmp/verify_ws/build/rover_arm_real_driver/test_results/rover_arm_real_driver/test_direct_drive.gtest.xml'
   >>>
-build/dcr_arm_driver/test_results/dcr_arm_driver/test_direct_drive.gtest.xml: 6 tests, 0 errors, 6 failures, 0 skipped
-- dcr_arm_driver.DirectDriveTest DirectCommandsPersistAndCanReturnToController (/source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:163)
+build/rover_arm_real_driver/test_results/rover_arm_real_driver/test_direct_drive.gtest.xml: 6 tests, 0 errors, 6 failures, 0 skipped
+- rover_arm_real_driver.DirectDriveTest DirectCommandsPersistAndCanReturnToController (/source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:163)
   <<< failure message
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144
-    Expected equality of these values:
-      frames.size()
-        Which is: 6
-      2u
-        Which is: 2
-  >>>
-- dcr_arm_driver.DirectDriveTest InvalidCommandsDoNotReplaceLatchedCommand (/source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:176)
-  <<< failure message
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
   >>>
-- dcr_arm_driver.DirectDriveTest PositionOutsideJointLimitsIsRejected (/source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:187)
+- rover_arm_real_driver.DirectDriveTest InvalidCommandsDoNotReplaceLatchedCommand (/source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:176)
   <<< failure message
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
   >>>
-- dcr_arm_driver.DirectDriveTest DirectSpeedStopsAtTheJointLimit (/source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:193)
+- rover_arm_real_driver.DirectDriveTest PositionOutsideJointLimitsIsRejected (/source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:187)
   <<< failure message
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
   >>>
-- dcr_arm_driver.DirectDriveTest StaleFeedbackStopsAndClearsLatchedDirectSpeed (/source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:199)
+- rover_arm_real_driver.DirectDriveTest DirectSpeedStopsAtTheJointLimit (/source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:193)
   <<< failure message
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:218
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
   >>>
-- dcr_arm_driver.DirectDriveTest EstopOverridesDirectDriveAndActivationResetsIt (/source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:223)
+- rover_arm_real_driver.DirectDriveTest StaleFeedbackStopsAndClearsLatchedDirectSpeed (/source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:199)
   <<< failure message
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:218
     Expected equality of these values:
       frames.size()
         Which is: 6
       2u
         Which is: 2
-    /source/rover/control/arm/rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp:144
+  >>>
+- rover_arm_real_driver.DirectDriveTest EstopOverridesDirectDriveAndActivationResetsIt (/source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:223)
+  <<< failure message
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144
+    Expected equality of these values:
+      frames.size()
+        Which is: 6
+      2u
+        Which is: 2
+    /source/rover/control/arm/rover_ws/src/rover_arm_real_driver/test/test_direct_drive.cpp:144
     Expected equality of these values:
       frames.size()
         Which is: 6

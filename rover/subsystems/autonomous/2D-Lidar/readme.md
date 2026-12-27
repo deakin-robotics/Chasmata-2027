@@ -24,7 +24,7 @@ source install/setup.bash
 ## Run — Simulation
 
 ```bash
-ros2 launch chasmata_bringup simulation_bringup.launch.py
+ros2 launch autonomy_lidar_bringup simulation_bringup.launch.py
 ```
 
 Opens RViz with robot model, LiDAR scan, SLAM map, and 2 draggable obstacle
@@ -33,7 +33,7 @@ boxes.  Drag a box onto the rover's path to trigger real-time avoidance.
 ## Run — Hardware
 
 ```bash
-ros2 launch chasmata_bringup hardware_bringup.launch.py
+ros2 launch autonomy_lidar_bringup hardware_bringup.launch.py
 ```
 
 Expects `/scan` (RPLIDAR A3), `/imu/data`, and `/wheel_odom` from hardware drivers.
@@ -43,20 +43,20 @@ Expects `/scan` (RPLIDAR A3), `/imu/data`, and `/wheel_odom` from hardware drive
 ```
 autonomous/
 └── src/
-    ├── chasmata_description/     URDF/xacro robot model + RViz preset
-    ├── chasmata_bringup/         Top-level launch files (sim + hardware)
-    ├── chasmata_fake_sensors/    Kinematic sim with 3-zone obstacle avoidance
-    ├── chasmata_localization/    EKF: wheel odom + IMU → odom frame
-    └── chasmata_mapping/         SLAM Toolbox — online async 2D mapping
+    ├── autonomy_lidar_description/     URDF/xacro robot model + RViz preset
+    ├── autonomy_lidar_bringup/         Top-level launch files (sim + hardware)
+    ├── autonomy_lidar_fake_sensors/    Kinematic sim with 3-zone obstacle avoidance
+    ├── autonomy_lidar_localization/    EKF: wheel odom + IMU → odom frame
+    └── autonomy_lidar_mapping/         SLAM Toolbox — online async 2D mapping
 ```
 
 ## Key config files
 
 | File | Controls |
 |:--|:--|
-| `chasmata_localization/config/ekf.yaml` | EKF sensor fusion weights |
-| `chasmata_mapping/config/mapper_params_online_async.yaml` | SLAM range, resolution |
-| `chasmata_description/rviz/urdf.rviz` | RViz layout preset |
+| `autonomy_lidar_localization/config/ekf.yaml` | EKF sensor fusion weights |
+| `autonomy_lidar_mapping/config/mapper_params_online_async.yaml` | SLAM range, resolution |
+| `autonomy_lidar_description/rviz/urdf.rviz` | RViz layout preset |
 
 ## TF tree
 

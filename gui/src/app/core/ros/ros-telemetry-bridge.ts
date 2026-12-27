@@ -20,7 +20,7 @@ import { RosHeartbeatMonitor } from './ros-heartbeat-monitor';
 
 const FMA_STATE_TOPIC = '/fma/state';
 const JOINT_STATE_TOPIC = '/telemetry/arm/joint_states';
-const FMA_STATE_MESSAGE_TYPE = 'telemetry_interfaces/msg/FmaState';
+const FMA_STATE_MESSAGE_TYPE = 'shared_telemetry_interfaces/msg/FmaState';
 const JOINT_STATE_MESSAGE_TYPE = 'sensor_msgs/JointState';
 
 interface JointStateMessage {
@@ -71,7 +71,7 @@ export class RosTelemetryBridge {
   private readonly plannerEffect = effect((onCleanup) => {
     const client = this.baseStation.client();
     if (!client || !this.heartbeatMonitor.baseStationAvailable()) { this.armTelemetry.clearPlanner(); return; }
-    const topic = new Topic({ ros: client, name: '/arm/ik/status', messageType: 'telemetry_interfaces/msg/ArmMoveItStatus' });
+    const topic = new Topic({ ros: client, name: '/arm/ik/status', messageType: 'shared_telemetry_interfaces/msg/ArmMoveItStatus' });
     this.plannerTopic = topic;
     topic.subscribe((message) => {
       if (this.baseStation.client() !== client || this.plannerTopic !== topic || !this.heartbeatMonitor.baseStationAvailable()) return;
@@ -111,7 +111,7 @@ export class RosTelemetryBridge {
     const armStatusTopic = new Topic({
       ros: client,
       name: '/telemetry/arm/status',
-      messageType: 'telemetry_interfaces/msg/ArmControlStatus',
+      messageType: 'shared_telemetry_interfaces/msg/ArmControlStatus',
     });
     this.armStatusTopic = armStatusTopic;
     armStatusTopic.subscribe((message) => {
@@ -122,7 +122,7 @@ export class RosTelemetryBridge {
       this.armTelemetry.setJointMapping(status.joint_names, status.joint_can_ids);
     });
     const armMotorTopic = new Topic({
-      ros: client, name: '/telemetry/arm/motor_status', messageType: 'arm_interfaces/msg/MotorStat1',
+      ros: client, name: '/telemetry/arm/motor_status', messageType: 'rover_arm_interfaces/msg/MotorStat1',
     });
     this.armMotorTopic = armMotorTopic;
     armMotorTopic.subscribe((message) => {
@@ -131,7 +131,7 @@ export class RosTelemetryBridge {
       if (typeof motor.id === 'number') liveReceived.add(`arm_motor:${motor.id}`);
       this.armTelemetry.setMotorStatus(motor.id, motor.temp, motor.current, motor.speed, motor.angle);
     });
-    const armMotorDetailTopic = new Topic({ ros: client, name: '/telemetry/arm/motor_detail', messageType: 'arm_interfaces/msg/MotorStat2' });
+    const armMotorDetailTopic = new Topic({ ros: client, name: '/telemetry/arm/motor_detail', messageType: 'rover_arm_interfaces/msg/MotorStat2' });
     this.armMotorDetailTopic = armMotorDetailTopic;
     armMotorDetailTopic.subscribe((message) => {
       if (this.rosConnection.client() !== client || this.armMotorDetailTopic !== armMotorDetailTopic || !this.heartbeatMonitor.roverAvailable()) return;
@@ -139,7 +139,7 @@ export class RosTelemetryBridge {
       if (typeof motor.id === 'number') liveReceived.add(`arm_motor_detail:${motor.id}`);
       this.armTelemetry.setMotorDetail(motor.id, motor.busv, motor.busc, motor.mode);
     });
-    const armCommandTopic = new Topic({ ros: client, name: '/telemetry/arm/commands', messageType: 'dcr_arm_driver/msg/DirectDrive' });
+    const armCommandTopic = new Topic({ ros: client, name: '/telemetry/arm/commands', messageType: 'rover_arm_real_driver/msg/DirectDrive' });
     this.armCommandTopic = armCommandTopic;
     armCommandTopic.subscribe((message) => {
       if (this.rosConnection.client() !== client || this.armCommandTopic !== armCommandTopic || !this.heartbeatMonitor.roverAvailable()) return;
@@ -155,7 +155,7 @@ export class RosTelemetryBridge {
       const command = message as JointStateMessage;
       this.armTelemetry.setTrajectory(command.name, command.position);
     });
-    const recoveryTopic = new Topic({ ros: client, name: '/telemetry/recovery_snapshot', messageType: 'telemetry_interfaces/msg/RecoverySnapshot' });
+    const recoveryTopic = new Topic({ ros: client, name: '/telemetry/recovery_snapshot', messageType: 'shared_telemetry_interfaces/msg/RecoverySnapshot' });
     this.recoveryTopic = recoveryTopic;
     let recovered = false;
     recoveryTopic.subscribe((message) => {

@@ -93,7 +93,7 @@ Only the bridge should open the physical USB port. Close Serial Monitor and othe
 With the USB bridge running, start the existing arm launch in a sourced terminal:
 
 ```bash
-ros2 launch dcr_arm_driver arm_control.launch.py
+ros2 launch rover_arm_real_driver arm_control.launch.py
 ```
 
 The bridge subscribes to `/socketcan_bridge/tx` and publishes simulated responses on `/socketcan_bridge/rx`, using the existing `can_msgs/msg/Frame` payloads. Arm IDs `1` through `6` match the current arm URDF.
@@ -104,7 +104,7 @@ Inspect feedback with:
 ros2 topic echo /motor_stat_1
 ```
 
-The normal arm driver's E-stop, feedback freshness, and command-rearming requirements still apply. Receiving feedback does not by itself enable movement commands. See the [arm driver documentation](../../rover/subsystems/control/arm/real/driver/rover_ws/src/dcr_arm_driver/README.md) for command and controller usage.
+The normal arm driver's E-stop, feedback freshness, and command-rearming requirements still apply. Receiving feedback does not by itself enable movement commands. See the [arm driver documentation](../../rover/subsystems/control/arm/real/driver/rover_ws/src/rover_arm_real_driver/README.md) for command and controller usage.
 
 ### Check arm feedback without starting the arm driver
 
@@ -139,7 +139,7 @@ fr_id: 3
 rr_id: 4
 ```
 
-The virtual port uses the drivetrain driver's 38400/8N1 settings while the bridge handles the physical USB link at 500000 baud. The snippet above is only the communication portion of the configuration. The [drivetrain example configuration](../../rover/subsystems/control/drivetrain/real/driver/rover_drivetrain_control/config/drivetrain_hardware.example.yaml) contains the other required fields.
+The virtual port uses the drivetrain driver's 38400/8N1 settings while the bridge handles the physical USB link at 500000 baud. The snippet above is only the communication portion of the configuration. The [drivetrain example configuration](../../rover/subsystems/control/drivetrain/real/driver/rover_drivetrain_real_driver/config/drivetrain_hardware.example.yaml) contains the other required fields.
 
 **Current driver limitation:** `RoverHardwareInterface::on_configure()` opens the transport, then refuses configuration because verified controller initialization and velocity conversion are unimplemented. Separately, `Bld305sDriver::readFaultRaw()` returns `UNSUPPORTED` without a wire request. The simulator supports raw communication checks; it does not make the production drivetrain controller activate or pass its full health checks.
 

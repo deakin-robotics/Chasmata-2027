@@ -163,7 +163,7 @@ The aggregators are ROS nodes separate from the ECAM GUI. Rover normally combine
 
 Each GUI publishes its complete source snapshot through Rover while the Rover heartbeat is available. When it is lost, the GUI publishes through BaseStation if that bridge is connected, even if the Rover WebSocket is still open. It republishes the complete source snapshot when the selected path changes.
 
-Example combined message on `/ecam/alerts` (`telemetry_interfaces/msg/EcamAlerts`):
+Example combined message on `/ecam/alerts` (`shared_telemetry_interfaces/msg/EcamAlerts`):
 
 ```yaml
 timestamp: {sec: 123, nanosec: 457000000}

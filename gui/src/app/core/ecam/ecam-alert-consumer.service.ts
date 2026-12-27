@@ -14,7 +14,7 @@ const SEVERITY_PRIORITY: Readonly<Record<EcamAlertSeverity, number>> = {
   attention: 2,
 };
 const COMBINED_TOPIC = '/ecam/alerts';
-const COMBINED_MESSAGE_TYPE = 'telemetry_interfaces/msg/EcamAlerts';
+const COMBINED_MESSAGE_TYPE = 'shared_telemetry_interfaces/msg/EcamAlerts';
 const REPORTER_SOURCES: readonly EcamAlertReporterSource[] = [
   'driver',
   'ecam',

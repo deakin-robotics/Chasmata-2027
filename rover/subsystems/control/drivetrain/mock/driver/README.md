@@ -11,4 +11,4 @@ The driver listens on `/drivetrain/driver/wheel_commands` and publishes
 `/drivetrain/telemetry/gui` at up to 10 Hz while Rover reports GUI demand.
 
 The development launch starts this node only when `drive_backend` is `mock`.
-The production launch uses the real `rover_drivetrain_control` driver instead.
+The production launch uses the real `rover_drivetrain_real_driver` driver instead.

@@ -2,7 +2,7 @@
 
 Production-side rover control packages live here. The rover-wide ROS contract
 scaffold is documented in
-[`rover_control`](rover_ws/src/rover_control/README.md).
+[`rover_core`](../../rover_core/README.md).
 
 The executable mock remains in
-[`rover`](../../rover/README.md) for GUI integration tests.
+[`rover_core`](../../rover_core/README.md) for GUI integration tests.

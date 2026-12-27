@@ -33,7 +33,7 @@ The selected mock or real drivetrain driver publishes
   enabled. The GUI consumes this stream for the DRIVE page.
 
 While the DRIVE page is open, each GUI instance publishes a
-`telemetry_interfaces/msg/DriveTelemetryDemand` lease on
+`shared_telemetry_interfaces/msg/DriveTelemetryDemand` lease on
 `/drivetrain/telemetry/high_rate_request`, with a unique `client_id` and
 `active=true`, refreshing it every second. When the page closes, it publishes
 `active=false`. Rover combines leases and expires a client after three seconds
@@ -169,7 +169,7 @@ not a rover result and is not included in the rover's `result` enumeration.
 ## System Display requirements
 
 The current ARM and DRIVE implementations provide a subset of the requirements
-below. See `rover/rover/src/telemetry/README.md` for the connected topics. A
+below. See `rover/rover_core/src/telemetry/README.md` for the connected topics. A
 1 Hz recovery snapshot reports the available values and identifies categories
 that do not yet have telemetry sources.
 

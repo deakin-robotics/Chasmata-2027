@@ -24,7 +24,7 @@ On the Rover PC, copy the drivetrain driver's `config/drivetrain_hardware.exampl
 to `config/drivetrain_hardware.yaml`, fill in the hardware settings and run:
 
 ```bash
-cd rover/rover
+cd rover/rover_core
 docker compose up --build prod
 ```
 
@@ -41,7 +41,7 @@ Then run each stack in its own PowerShell terminal:
 **Mock rover**
 
 ```powershell
-cd rover/rover
+cd rover/rover_core
 docker compose up --build
 ```
 
@@ -64,7 +64,7 @@ npm start
 ```text
 gui/    Browser-based operator Mission Control interface
 rover/  Rover-side software
-  rover/       Rover-wide control and orchestration
+  rover_core/     Rover-wide control and orchestration
   subsystems/  Onboard subsystem software
     control/     Low-level hardware control and safety
     autonomous/  Navigation, perception, and task autonomy

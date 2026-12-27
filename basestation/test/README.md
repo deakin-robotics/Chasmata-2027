@@ -12,7 +12,7 @@ Build the images and run the MoveIt and rover integration tests:
 
 ```bash
 docker build -f basestation/Dockerfile -t basestation-ci .
-docker build -f rover/rover/Dockerfile -t rover-ci .
+docker build -f rover/rover_core/Dockerfile -t rover-ci .
 bash basestation/test/run_ros_integration.sh
 ```
 

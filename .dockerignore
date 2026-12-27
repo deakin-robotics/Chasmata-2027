@@ -1,4 +1,4 @@
-rover/rover/.env
-rover/rover/.env.drive
+rover/rover_core/.env
+rover/rover_core/.env.drive
 gui/node_modules
 gui/dist

@@ -6,10 +6,10 @@ from rclpy.node import Node
 from rclpy.action import ActionClient
 from rclpy.qos import qos_profile_sensor_data
 from can_msgs.msg import Frame
-from arm_interfaces.msg import MotorStat1, MotorStat2
+from rover_arm_interfaces.msg import MotorStat1, MotorStat2
 from sensor_msgs.msg import JointState
-from telemetry_interfaces.msg import ArmControlStatus
-from dcr_arm_driver.msg import DirectDrive
+from shared_telemetry_interfaces.msg import ArmControlStatus
+from rover_arm_real_driver.msg import DirectDrive
 from std_msgs.msg import Bool
 from control_msgs.action import FollowJointTrajectory
 from trajectory_msgs.msg import JointTrajectoryPoint
@@ -94,7 +94,7 @@ try:
             actual=trans(p,id,3,0x5f,1)
             check(f'drive {id} firmware watchdog',actual==0,{'actual_after_650ms':actual})
             trans(p,id,6,0x56,0)
-    arm=start('arm',['ros2','launch','dcr_arm_driver','arm_control.launch.py'])
+    arm=start('arm',['ros2','launch','rover_arm_real_driver','arm_control.launch.py'])
     assert wait(lambda:len(stat1)==6 and len(stat2)==6 and len(joint)==6,20),'Missing arm telemetry'
     check('all six arm feedback channels',healthy(),{'positions':joint.copy(),'temperatures':{i:m.temp for i,m in stat1.items()},'bus_volts':{i:m.busv for i,m in stat2.items()},'reason':state.reason if state else 'no status'})
     check('startup motion inhibited',state is not None and not state.estop_clear and state.motion_inhibited,{'reason':state.reason})
@@ -129,7 +129,7 @@ try:
     check('feedback loss inhibits and commands zero',not state.feedback_fresh and state.motion_inhibited and len(recent)>20 and all(m.data[0]==0xc1 and bytes(m.data[1:5])==bytes(4) for m in recent),{'reason':state.reason,'command_count':len(recent)})
     os.kill(bridge.pid,signal.SIGCONT);assert wait(healthy,10);spin(.5)
     check('feedback recovery does not resume speed',abs(stat1[1].speed)<.05 and state.motion_inhibited,{'speed_rpm':stat1[1].speed,'reason':state.reason})
-    diag=start('diagnostics',['ros2','launch','rover_drivetrain_control','diagnostics.launch.py','enable_readonly_probe:=true',f'serial_device:={port}','baud_rate:=38400','parity:=N','data_bits:=8','stop_bits:=1'])
+    diag=start('diagnostics',['ros2','launch','rover_drivetrain_real_driver','diagnostics.launch.py','enable_readonly_probe:=true',f'serial_device:={port}','baud_rate:=38400','parity:=N','data_bits:=8','stop_bits:=1'])
     svc=n.create_client(ReadMotorDiagnostic,'/drivetrain_diagnostics/read_motor_diagnostic');assert svc.wait_for_service(timeout_sec=10)
     for id in range(1,5):
         vals=[]
@@ -144,9 +144,9 @@ try:
     hist=[x for x in status_history if x[0]>=begin]
     gaps={str(key):max((b-a for a,b in zip(ts,ts[1:])),default=0) for key,allts in rx_times.items() if (ts:=[t for t in allts if t>=begin])}
     check('steady arm feedback at 50 Hz',len(hist)>100 and all(fresh and safe for _,fresh,safe,_ in hist),{'status_samples':len(hist),'max_feedback_gap_s':max(gaps.values()),'per_channel_max_gap_s':gaps,'bad_samples':[x for x in hist if not (x[1] and x[2])]})
-    config=yaml.safe_load(Path('/source/rover/subsystems/control/drivetrain/real/driver/rover_drivetrain_control/config/drivetrain_hardware.example.yaml').read_text());config['serial_device']=port
+    config=yaml.safe_load(Path('/source/rover/subsystems/control/drivetrain/real/driver/rover_drivetrain_real_driver/config/drivetrain_hardware.example.yaml').read_text());config['serial_device']=port
     (OUT/'drivetrain.yaml').write_text(yaml.safe_dump(config))
-    drive=start('drivetrain',['ros2','launch','rover_drivetrain_control','drivetrain.launch.py',f'hardware_config:={OUT}/drivetrain.yaml'])
+    drive=start('drivetrain',['ros2','launch','rover_drivetrain_real_driver','drivetrain.launch.py',f'hardware_config:={OUT}/drivetrain.yaml'])
     spin(10)
     log=(OUT/'drivetrain.log').read_text()
     check('drivetrain activation gate', 'initialization sequence and velocity conversion are not implemented' in log,log[-6000:])
