@@ -1,10 +1,9 @@
 # ROS interface contract
 
 These ROS names, message types, field mappings, and state values are the shared
-interface for GUI, base station, and rover Control. The mock rover implements
-this interface today. The real rover replaces its simulated behavior behind the
-same interface. Indices below are zero based. Arm joint positions and velocities
-use radians and radians per second unless a field says otherwise.
+interface for GUI, base station, Rover Control, and the selected subsystem
+drivers. Indices below are zero based. Arm joint positions and velocities use
+radians and radians per second unless a field says otherwise.
 
 The contract field describes only the message or action payload sent over ROS.
 The behavior field describes how participants produce, interpret, and validate
@@ -146,6 +145,92 @@ buttons: [0, 0, 0, 0, 0, 0, 0, 0]
 The GUI currently appends triggers after every browser gamepad axis. The
 indices above match its output when the gamepad exposes four raw axes.
 
+### Drivetrain telemetry for Rover
+
+```yaml
+topic: /drivetrain/telemetry/rover
+type: rover_drivetrain_interfaces/msg/DrivetrainTelemetry
+publisher: Selected mock or real drivetrain driver
+subscriber: Rover Control
+contract:
+  stamp: {type: builtin_interfaces/msg/Time}
+  hardware_active: {type: bool}
+  wheel_states: {type: sensor_msgs/msg/JointState}
+  wheel_states_valid: {type: bool}
+  wheel_states_age_ms: {type: uint32}
+  commands: {type: sensor_msgs/msg/JointState}
+  commands_valid: {type: bool}
+  commands_age_ms: {type: uint32}
+  odometry: {type: nav_msgs/msg/Odometry}
+  odometry_valid: {type: bool}
+  odometry_age_ms: {type: uint32}
+  linear_command: {type: geometry_msgs/msg/TwistStamped}
+  linear_command_valid: {type: bool}
+  linear_command_age_ms: {type: uint32}
+  safety_fault_valid: {type: bool}
+  safety_fault_age_ms: {type: uint32}
+  safety_fault: {type: bool}
+  communication_fault_valid: {type: bool}
+  communication_fault_age_ms: {type: uint32}
+  communication_fault: {type: bool}
+  wheels: {type: rover_drivetrain_interfaces/msg/WheelTelemetry[]}
+behavior:
+  publish_rate_hz: 1
+  publish_on_fault_or_safety_change: true
+  unavailable_fields: {valid: false, values: not_used_as_measurements}
+  purpose_for_rover: [monitoring, ECAM, recovery_snapshot]
+purpose: Provides the selected drivetrain driver's complete aggregate for Rover monitoring.
+```
+
+### Drivetrain telemetry for GUI
+
+```yaml
+topic: /drivetrain/telemetry/gui
+type: rover_drivetrain_interfaces/msg/DrivetrainTelemetry
+publisher: Selected mock or real drivetrain driver
+subscriber: GUI DRIVE page
+contract: Same DrivetrainTelemetry payload as /drivetrain/telemetry/rover.
+behavior:
+  publish_while_high_rate_enabled: true
+  maximum_publish_rate_hz: 10
+  unavailable_fields: {valid: false, values: not_used_as_measurements}
+purpose: Provides live drivetrain data while a GUI displays the DRIVE page.
+```
+
+### Drivetrain high-rate telemetry request
+
+```yaml
+topic: /drivetrain/telemetry/high_rate_request
+type: telemetry_interfaces/msg/DriveTelemetryDemand
+publisher: Each GUI DRIVE page instance
+subscriber: Rover Control
+contract:
+  client_id: {type: string, unique_per_gui_instance: true}
+  active: {type: bool}
+behavior:
+  refresh_rate_hz: 1
+  active: DRIVE_page_is_open
+  inactive: DRIVE_page_is_closed
+  client_expiry_seconds: 3
+  rover_aggregation: enabled_if_any_unexpired_client_is_active
+purpose: Lets Rover Control determine whether any GUI requires live drivetrain telemetry.
+```
+
+### Drivetrain high-rate telemetry state
+
+```yaml
+topic: /drivetrain/driver/high_rate_enabled
+type: std_msgs/msg/Bool
+publisher: Rover Control
+subscriber: Selected mock or real drivetrain driver
+contract:
+  data: {type: bool}
+behavior:
+  true: publish_live_GUI_telemetry
+  false: stop_live_GUI_telemetry
+purpose: Tells the drivetrain driver whether live GUI telemetry is requested.
+```
+
 ### Arm gamepad input
 
 ```yaml
@@ -264,9 +349,59 @@ velocity: []
 effort: []
 ```
 
-The current GUI has no publisher for /arm/driver/joint_commands. The mock clamps known
-joints to its configured limits and immediately mirrors accepted targets into
-/arm/telemetry/joint_states.
+The Rover mock ARM backend publishes setpoints to arm_mock_driver. The driver
+applies configured position limits and reports simulated positions on
+/arm/telemetry/joint_states. The real ARM backend uses /arm/direct_drive and
+the gated trajectory action instead of this mock-driver command topic.
+
+### Real arm direct-drive command
+
+```yaml
+topic: /arm/direct_drive
+type: dcr_arm_driver/msg/DirectDrive
+publisher: Rover Control real ARM backend
+subscriber: dcr_arm_driver ArmHardwareInterface
+contract:
+  id: {type: uint32, meaning: configured_motor_CAN_ID}
+  mode: {type: uint8, enum: [CONTROLLER, POSITION, SPEED]}
+  value: {type: float64, unit: POSITION_degrees_or_SPEED_RPM}
+  request_id: {type: uint64}
+behavior:
+  publish_rate_hz: 20
+  speed_limit: configured_per_joint_max_velocity
+  request_id: acknowledged_in_arm_control_status
+purpose: Sends the real ARM backend's per-motor manual command to the driver.
+```
+
+### Real arm control lease
+
+```yaml
+topic: /arm/control/lease
+type: std_msgs/msg/UInt64
+publisher: Rover Control real ARM backend
+subscriber: dcr_arm_driver ArmHardwareInterface
+contract:
+  data: {type: uint64, meaning: current_arm_ownership_token}
+behavior:
+  publish_while_arm_control_is_owned: true
+  driver_lease_timeout_ms: 250
+purpose: Keeps the real ARM driver's current Rover-owned control session active.
+```
+
+### Real arm driver status
+
+```yaml
+topic: /arm/control/status
+type: telemetry_interfaces/msg/ArmControlStatus
+publisher: dcr_arm_driver ArmHardwareInterface
+subscriber: Rover Control real ARM backend
+contract: ArmControlStatus message fields.
+behavior:
+  publish_each_control_cycle: true
+  publish_on_state_change: true
+  used_for: [readiness, feedback_freshness, ownership_confirmation, command_acknowledgement]
+purpose: Reports whether the real ARM driver is ready and which commands it accepted.
+```
 
 ### Arm orientation lock
 
@@ -289,6 +424,23 @@ Example message:
 
 ```yaml
 data: true
+```
+
+### Arm IK position mode
+
+```yaml
+topic: /arm/ik/position_mode
+type: std_msgs/msg/UInt8
+publisher: Rover Control ARM backend
+subscriber: Base-station MoveIt bridge
+contract:
+  data: {type: uint8, enum: [0, 1, 2]}
+behavior:
+  values: {0: unavailable_or_handoff, 1: unlocked, 2: locked}
+  real_backend_publish_rate_hz: 10
+  mock_backend_publish: at_startup
+  qos: {reliability: reliable, durability: transient_local, depth: 1}
+purpose: Reports whether Rover has confirmed IK ownership in the requested orientation mode.
 ```
 
 ### MoveIt target pose
@@ -363,7 +515,7 @@ message: ""
 ```yaml
 topic: /arm/telemetry/joint_states
 type: sensor_msgs/msg/JointState
-publisher: arm_mock_driver or real arm driver
+publisher: Selected mock or real arm driver
 subscriber: Rover Control and base-station MoveIt bridge
 contract:
   header:
@@ -382,6 +534,20 @@ behavior:
   publish_on_state_change: true
   qos: {depth: 10}
 purpose: Actual Arm joint positions and velocities.
+```
+
+### Arm joint telemetry relay
+
+```yaml
+topic: /telemetry/arm/joint_states
+type: sensor_msgs/msg/JointState
+publisher: Rover Control
+subscriber: GUI
+contract: Same JointState payload as /arm/telemetry/joint_states.
+behavior:
+  source: /arm/telemetry/joint_states
+  relay_without_reinterpreting_joint_values: true
+purpose: Relays selected-driver ARM joint state to the GUI telemetry graph.
 ```
 
 Example message:

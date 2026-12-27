@@ -2,16 +2,18 @@
 
 This document defines the telemetry required by the GUI/base station for the
 Functional Mode Annunciator (FMA), Electronic Centralized Advisory Monitor
-(ECAM), and System Display (SD) pages. It
-defines what the GUI needs to receive; Control owns the rover-side production,
-validation, and safety enforcement of that telemetry.
+(ECAM), and System Display (SD) pages. It defines what the GUI needs to
+receive. The selected subsystem driver publishes drivetrain aggregates; Rover
+monitors them, manages GUI telemetry demand, and publishes the recovery
+snapshot.
 
 ## Delivery rules
 
 Telemetry is divided into immediate state-change updates, dynamic telemetry,
-operational telemetry, and a complete 1 Hz recovery snapshot. DRIVE live
-telemetry is requested while any GUI displays the DRIVE page and is capped at
-10 Hz; actual updates depend on bus capacity.
+operational telemetry, and a complete 1 Hz recovery snapshot. The drivetrain
+driver publishes a 1 Hz monitoring stream and a separate live GUI stream. The
+GUI stream is enabled while at least one GUI displays the DRIVE page and is
+capped at 10 Hz; actual updates depend on bus capacity.
 
 Every telemetry value must include validity or staleness information. When ROS
 is connected, the GUI must show unavailable or unknown state when data is stale
@@ -19,9 +21,35 @@ or missing rather than continue to present old data as current. Without an FMA
 telemetry feed, the FMA and dependent displays use their overall unavailable
 state instead of rendering individual telemetry values.
 
+### DRIVE telemetry topics
+
+The selected mock or real drivetrain driver publishes
+`rover_drivetrain_interfaces/msg/DrivetrainTelemetry` on two topics:
+
+- `/drivetrain/telemetry/rover` at 1 Hz, with immediate updates when reported
+  fault or safety state changes. Rover consumes this stream for drivetrain
+  monitoring, ECAM, and recovery data.
+- `/drivetrain/telemetry/gui` at up to 10 Hz while high-rate telemetry is
+  enabled. The GUI consumes this stream for the DRIVE page.
+
+While the DRIVE page is open, each GUI instance publishes a
+`telemetry_interfaces/msg/DriveTelemetryDemand` lease on
+`/drivetrain/telemetry/high_rate_request`, with a unique `client_id` and
+`active=true`, refreshing it every second. When the page closes, it publishes
+`active=false`. Rover combines leases and expires a client after three seconds
+without a refresh. Rover publishes `std_msgs/msg/Bool` on
+`/drivetrain/driver/high_rate_enabled`; the driver uses it to enable or stop
+high-rate telemetry.
+
+The `DrivetrainTelemetry` message carries field validity and sample ages. The
+GUI must render fields as unavailable or unknown when their validity is false
+or their sample is stale. Fields the selected driver cannot provide remain
+invalid; the driver must not substitute zero values for missing measurements.
+
 ### Immediate state-change updates
 
-The rover must publish the following immediately whenever they change:
+The authoritative subsystem or Rover source must publish the following
+immediately whenever they change:
 
 - E-stop and watchdog state.
 - DRIVE, ARM, LAW, and SYSTEM FMA state; Gimbal owner/priority and LINK state.
@@ -37,11 +65,15 @@ The rover must publish the following immediately whenever they change:
 - Camera availability changes.
 - ECAM active alert state.
 
+For drivetrain faults and safety state, the selected driver publishes the
+updated aggregate on `/drivetrain/telemetry/rover`; Rover consumes it and
+updates ECAM immediately.
+
 ### 10 Hz dynamic telemetry
 
-The following dynamic telemetry has a 10 Hz target where available. DRIVE live
-updates are requested while the DRIVE page is open and capped at 10 Hz, subject
-to bus capacity:
+The following dynamic telemetry has a 10 Hz target where available. For DRIVE,
+the GUI receives live updates only while the DRIVE page is open, capped at
+10 Hz and subject to bus capacity:
 
 - Commanded and actual wheel velocity.
 - Wheel position and odometry.
@@ -66,8 +98,8 @@ The rover must publish the following at 1 Hz:
 
 ### Complete 1 Hz recovery snapshot
 
-The rover must also publish a complete current-state snapshot at least once per
-second. It includes the latest values from every telemetry category, active
+Rover must also publish `/telemetry/recovery_snapshot` at least once per second.
+It includes the latest values from every telemetry category, active
 faults and alerts, FMA states, safety states, link state, T/O CONFIG status,
 and Gimbal ownership. This allows a GUI instance to recover after reconnecting
 or missing an update. The snapshot includes both confirmed FMA values and any
@@ -143,7 +175,7 @@ that do not yet have telemetry sources.
 
 | SD page | Required telemetry |
 |---|---|
-| `DRIVE` | Commanded/actual wheel velocity, planar odometry (position, heading and speed), and raw motor current/temperature. |
+| `DRIVE` | Commanded/actual wheel velocity, planar odometry (position, heading and speed), and raw motor current/temperature from `/drivetrain/telemetry/gui`; use `/telemetry/recovery_snapshot` after reconnect. |
 | `ARM` | Joint position/velocity and commands; per-motor angle, speed, current, temperature, bus voltage/current and motor mode; planner state. Control mode, joint limits, and LAW/protection annunciation remain in the FMA. |
 | `POWER` | Battery voltage/current, total power, and power-rail/subsystem health where available. |
 | `LINK` | Network latency, packet loss/link quality where available, ROS node/service health, controller connection, and watchdog state. |
@@ -170,5 +202,8 @@ unavailable indicator instead.
 ## Interface ownership
 
 Control and GUI jointly define the semantic GUI-to-ROS contract, including the
-telemetry models, units, validity/staleness rules, and update behaviour. Control
-owns hardware-specific CAN, RS485, camera-server, and safety implementation.
+telemetry models, units, validity/staleness rules, and update behaviour. The
+selected drivetrain driver owns drivetrain telemetry assembly and publication.
+Rover owns lease aggregation, FMA/ECAM monitoring, and the recovery snapshot.
+Control owns hardware-specific CAN, RS485, camera-server, and safety
+implementation.
