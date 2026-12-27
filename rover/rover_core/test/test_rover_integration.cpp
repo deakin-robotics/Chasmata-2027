@@ -58,7 +58,7 @@ protected:
       rclcpp::QoS(1).reliable().transient_local(), [this](shared_telemetry_interfaces::msg::FmaState::SharedPtr message) {
         fma_.push_back(*message);
       });
-    joint_subscription_ = client_->create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/mission_control/joint_states", 10,
+    joint_subscription_ = client_->create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10,
       [this](sensor_msgs::msg::JointState::SharedPtr message) { joints_.push_back(*message); });
     heartbeat_subscription_ = client_->create_subscription<std_msgs::msg::Empty>("/rover/heartbeat", 10,
       [this](std_msgs::msg::Empty::SharedPtr) { ++heartbeats_; });
@@ -161,7 +161,7 @@ TEST_F(RoverIntegrationTest, MockSubsystemFaultsRaiseAndClearEcam)
 TEST_F(RoverIntegrationTest, MockArmTelemetryPublishesJointFeedback)
 {
   std::vector<sensor_msgs::msg::JointState> arm_samples;
-  auto arm_sub = client_->create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/mission_control/joint_states", 10,
+  auto arm_sub = client_->create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10,
     [&](sensor_msgs::msg::JointState::SharedPtr message) { arm_samples.push_back(*message); });
   ASSERT_TRUE(wait_for([&] { return !arm_samples.empty(); }, 2s));
   EXPECT_EQ(arm_samples.back().name.size(), 6u);

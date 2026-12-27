@@ -19,7 +19,7 @@ const std::map<std::string, std::pair<double, double>> limits{
 ArmMockDriver::ArmMockDriver(const rclcpp::NodeOptions & options) : Node("rover_arm_mock_driver", options)
 {
   for (const auto * name : names) positions_[name] = 0.0;
-  state_pub_ = create_publisher<sensor_msgs::msg::JointState>("/arm/telemetry/mission_control/joint_states", 10);
+  state_pub_ = create_publisher<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10);
   rover_pub_ = create_publisher<rover_arm_interfaces::msg::ArmTelemetry>("/arm/telemetry/rover", 10);
   gui_pub_ = create_publisher<rover_arm_interfaces::msg::ArmTelemetry>("/arm/telemetry/gui", 10);
   status_pub_ = create_publisher<shared_telemetry_interfaces::msg::ArmControlStatus>(
@@ -124,9 +124,6 @@ void ArmMockDriver::publish_telemetry(bool rover_update)
   message.control_status = status;
   message.control_status_valid = true;
   message.control_status_age_ms = 0;
-  message.joint_states = joint_state_;
-  message.joint_states_valid = feedback_fresh;
-  message.joint_states_age_ms = 0;
   message.joint_commands = joint_commands_;
   message.joint_commands_valid = !joint_commands_.name.empty() && !joint_commands_.position.empty();
   message.joint_commands_age_ms = message.joint_commands_valid ? static_cast<uint32_t>(std::min<int64_t>(UINT32_MAX,

@@ -5,7 +5,7 @@ Selected ARM and DRIVE drivers assemble their own telemetry. Rover monitors the
 
 | Topic | Type | Source and purpose |
 | --- | --- | --- |
-| `/arm/telemetry/mission_control/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz arm feedback for mission control, Rover mock control, and MoveIt |
+| `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Sole continuous 10 Hz arm joint feedback feed for Rover, GUI, and MoveIt |
 | `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate at 1 Hz and immediately on fault/safety changes; Rover monitoring and recovery |
 | `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate up to 10 Hz while ARM detail is displayed |
 | `/arm/control/status` | `shared_telemetry_interfaces/msg/ArmControlStatus` | Driver readiness and control contract |

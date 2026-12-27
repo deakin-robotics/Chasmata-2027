@@ -351,7 +351,7 @@ effort: []
 
 The Rover mock ARM backend publishes setpoints to rover_arm_mock_driver. The driver
 applies configured position limits and reports simulated positions on
-/arm/telemetry/mission_control/joint_states. The real ARM backend uses /arm/direct_drive and
+/arm/telemetry/joint_states. The real ARM backend uses /arm/direct_drive and
 the gated trajectory action instead of this mock-driver command topic.
 
 ### Real arm direct-drive command
@@ -513,7 +513,7 @@ message: ""
 ### Arm mission-control telemetry
 
 ```yaml
-topic: /arm/telemetry/mission_control/joint_states
+topic: /arm/telemetry/joint_states
 type: sensor_msgs/msg/JointState
 publisher: Selected mock or real arm driver
 subscriber: Rover Control, GUI mission control, and base-station MoveIt bridge
@@ -592,10 +592,11 @@ subscriber: Selected mock or real arm driver
 contract: true while any ARM detail page lease is active.
 ```
 
-The `ArmTelemetry` aggregate contains `control_status`, joint states and
-commands, per-motor telemetry, and direct commands. Every group includes
-validity and sample age. The driver publishes the same message type on both
-aggregate topics. `/arm/control/status` remains a separate control contract;
+The `ArmTelemetry` aggregate contains `control_status`, joint commands,
+per-motor telemetry, and direct commands. Every group includes validity and
+sample age. Joint position and velocity are published only on
+`/arm/telemetry/joint_states`. The driver publishes the same message type on
+both aggregate topics. `/arm/control/status` remains a separate control contract;
 `/arm/ik/status` remains BaseStation-owned planner status.
 
 Mock fault injection is a mock-only service:
@@ -962,6 +963,15 @@ behavior:
   feedback:
     joint_names: goal.trajectory.joint_names
     actual_order: joint_names
+    actual_positions_and_velocities: /arm/telemetry/joint_states
+  result:
+    success: driver_reported_positions_within_goal_tolerance_before_goal_time_expires
+    driver_inhibited_or_unhealthy: abort_active_trajectory
+  default_tolerances:
+    path_position_rad: 0.15
+    goal_position_rad: 0.02
+    stopped_velocity_rad_s: 0.05
+    goal_time_s: 1.0
   cancel_response: ACCEPT
 purpose: Timed J1-J3 partial trajectory in UNLOCKED mode or complete J1-J6 trajectory in LOCKED mode.
 ```

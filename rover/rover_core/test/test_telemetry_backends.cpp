@@ -17,6 +17,7 @@ TEST(TelemetryBackends, SnapshotRecoversFreshDataAndExpiresStoppedSources)
   rover::telemetry::RecoverySnapshot snapshot(*node);
   auto input = node->create_publisher<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/rover", 10);
   auto arm_input = node->create_publisher<rover_arm_interfaces::msg::ArmTelemetry>("/arm/telemetry/rover", 10);
+  auto arm_joint_input = node->create_publisher<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10);
   auto fma_input = node->create_publisher<shared_telemetry_interfaces::msg::FmaState>("/fma/state", rclcpp::QoS(1).reliable().transient_local());
   auto ecam_input = node->create_publisher<shared_telemetry_interfaces::msg::EcamAlerts>("/ecam/alerts", rclcpp::QoS(1).reliable().transient_local());
   std::vector<shared_telemetry_interfaces::msg::RecoverySnapshot> received;
@@ -29,10 +30,10 @@ TEST(TelemetryBackends, SnapshotRecoversFreshDataAndExpiresStoppedSources)
   sample.wheels.resize(1); sample.wheels[0].raw_temperature_valid = true; sample.wheels[0].raw_temperature = 42;
   sample.wheels[0].raw_temperature_age_ms = 10; sample.wheels[0].raw_current_valid = true; sample.wheels[0].raw_current = 12;
   sample.wheels[0].raw_current_age_ms = 10;
-  rover_arm_interfaces::msg::ArmTelemetry arm; arm.joint_states_valid = true; arm.control_status_valid = true;
+  rover_arm_interfaces::msg::ArmTelemetry arm; arm.control_status_valid = true;
   arm.control_status.hardware_active = true; arm.control_status.feedback_fresh = true;
-  arm.joint_states.name = {"base_joint"}; arm.joint_states.position = {0.4};
   arm.joint_commands_valid = true; arm.joint_commands.name = {"base_joint"}; arm.joint_commands.position = {0.5};
+  sensor_msgs::msg::JointState arm_joints; arm_joints.name = {"base_joint"}; arm_joints.position = {0.4};
   arm.motor_telemetry_valid = true;
   rover_arm_interfaces::msg::MotorStat1 motor; motor.id = 1; motor.temp = 45; motor.current = 1.2; motor.speed = 3.5; motor.angle = 42;
   rover_arm_interfaces::msg::MotorStat2 detail; detail.id = 1; detail.busv = 24; detail.busc = 2; detail.mode = "Speed Control";
@@ -41,7 +42,7 @@ TEST(TelemetryBackends, SnapshotRecoversFreshDataAndExpiresStoppedSources)
   shared_telemetry_interfaces::msg::EcamAlerts ecam; ecam.authority = "rover";
   const auto until = std::chrono::steady_clock::now() + 3s;
   while (received.empty() && std::chrono::steady_clock::now() < until) {
-    input->publish(sample); arm_input->publish(arm); fma_input->publish(fma); ecam_input->publish(ecam);
+    input->publish(sample); arm_input->publish(arm); arm_joint_input->publish(arm_joints); fma_input->publish(fma); ecam_input->publish(ecam);
     rclcpp::spin_some(node); std::this_thread::sleep_for(20ms);
   }
   ASSERT_FALSE(received.empty());

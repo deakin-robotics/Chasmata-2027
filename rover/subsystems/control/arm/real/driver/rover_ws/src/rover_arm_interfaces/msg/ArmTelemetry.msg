@@ -3,9 +3,6 @@ builtin_interfaces/Time stamp
 shared_telemetry_interfaces/ArmControlStatus control_status
 bool control_status_valid
 uint32 control_status_age_ms
-sensor_msgs/JointState joint_states
-bool joint_states_valid
-uint32 joint_states_age_ms
 sensor_msgs/JointState joint_commands
 bool joint_commands_valid
 uint32 joint_commands_age_ms

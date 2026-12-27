@@ -35,6 +35,7 @@ public:
     subscribe<shared_telemetry_interfaces::msg::FmaState>("/fma/state", qos, fma_);
     subscribe<shared_telemetry_interfaces::msg::EcamAlerts>("/ecam/alerts", qos, ecam_);
     subscribe<rover_arm_interfaces::msg::ArmTelemetry>("/arm/telemetry/rover", 10, arm_);
+    subscribe<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10, arm_joint_states_);
     subscribe<shared_telemetry_interfaces::msg::ArmMoveItStatus>("/arm/ik/status", 10, arm_planner_);
     subscribe<std_msgs::msg::Bool>("/estop", 10, estop_);
     subscribe<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/rover", 10, drive_);
@@ -56,7 +57,12 @@ private:
     output.fma_valid = fresh(fma_, 2500ms); if (output.fma_valid) output.fma = fma_.value;
     output.ecam_valid = fresh(ecam_, 3500ms); if (output.ecam_valid) output.ecam = ecam_.value;
     const bool arm_fresh = fresh(arm_, 2500ms);
-    output.arm_joint_valid = arm_fresh && arm_.value.joint_states_valid; if (output.arm_joint_valid) output.arm_joints = arm_.value.joint_states;
+    const auto & joint_states = arm_joint_states_.value;
+    output.arm_joint_valid = fresh(arm_joint_states_, 2500ms) && !joint_states.name.empty() &&
+      joint_states.name.size() == joint_states.position.size() &&
+      (joint_states.velocity.empty() || joint_states.velocity.size() == joint_states.name.size()) &&
+      std::all_of(joint_states.position.begin(), joint_states.position.end(), [](double value) { return std::isfinite(value); });
+    if (output.arm_joint_valid) output.arm_joints = joint_states;
     output.arm_status_valid = arm_fresh && arm_.value.control_status_valid; if (output.arm_status_valid) output.arm_status = arm_.value.control_status;
     output.arm_planner_valid = fresh(arm_planner_, 20000ms); if (output.arm_planner_valid) output.arm_planner = arm_planner_.value;
     output.global_estop_valid = fresh(estop_, 600ms); if (output.global_estop_valid) output.global_estop_asserted = estop_.value.data;
@@ -118,6 +124,7 @@ private:
   Sample<shared_telemetry_interfaces::msg::FmaState> fma_;
   Sample<shared_telemetry_interfaces::msg::EcamAlerts> ecam_;
   Sample<rover_arm_interfaces::msg::ArmTelemetry> arm_;
+  Sample<sensor_msgs::msg::JointState> arm_joint_states_;
   Sample<rover_drivetrain_interfaces::msg::DrivetrainTelemetry> drive_;
   Sample<shared_telemetry_interfaces::msg::ArmMoveItStatus> arm_planner_;
   Sample<std_msgs::msg::Bool> estop_;

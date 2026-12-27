@@ -948,27 +948,19 @@ void ArmHardwareInterface::publish_telemetry(
   message.control_status = status;
   message.control_status_valid = true;
   message.control_status_age_ms = 0;
-  message.joint_states.header.stamp = message.stamp;
   message.joint_commands.header.stamp = message.stamp;
-  uint32_t joint_age = 0;
   uint32_t motor_age = 0;
-  bool joints_valid = !joints_.empty();
   bool motors_valid = !joints_.empty();
   bool changed_faults = false;
   bool status_changed = !telemetry_status_initialized_;
   for (std::size_t i = 0; i < joints_.size(); ++i) {
     const auto & joint = joints_[i];
-    message.joint_states.name.push_back(joint.name);
-    message.joint_states.position.push_back(joint.position);
-    message.joint_states.velocity.push_back(joint.velocity);
     if (trajectory_goal_active_) {
       message.joint_commands.name.push_back(joint.name);
       message.joint_commands.position.push_back(joint.position_command);
     }
-    joints_valid = joints_valid && joint.has_position_feedback && steady_now - joint.last_feedback_time <= FEEDBACK_TIMEOUT;
     motors_valid = motors_valid && joint.has_position_feedback && joint.has_motor_status2 &&
         steady_now - joint.last_feedback_time <= FEEDBACK_TIMEOUT && steady_now - joint.last_motor_status2_time <= FEEDBACK_TIMEOUT;
-    joint_age = std::max(joint_age, age_ms(joint.last_feedback_time));
     motor_age = std::max(motor_age, std::max(age_ms(joint.last_feedback_time), age_ms(joint.last_motor_status2_time)));
     rover_arm_interfaces::msg::MotorStat1 motor;
     motor.id = joint.can_id; motor.temp = static_cast<int64_t>(joint.temperature);
@@ -985,8 +977,6 @@ void ArmHardwareInterface::publish_telemetry(
     if (i < last_telemetry_fault_bits_.size() && last_telemetry_fault_bits_[i] != joint.fault_bits) changed_faults = true;
     if (i < last_telemetry_fault_bits_.size()) last_telemetry_fault_bits_[i] = joint.fault_bits;
   }
-  message.joint_states_valid = joints_valid;
-  message.joint_states_age_ms = joint_age;
   message.joint_commands_valid = !message.joint_commands.name.empty() && trajectory_goal_active_;
   message.joint_commands_age_ms = message.joint_commands_valid ? 0 : UINT32_MAX;
   message.motor_telemetry_valid = motors_valid;

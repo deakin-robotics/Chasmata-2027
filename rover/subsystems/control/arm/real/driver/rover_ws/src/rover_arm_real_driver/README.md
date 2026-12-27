@@ -37,7 +37,7 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 | `/arm/control/handoff` | `rover_arm_real_driver/srv/ArmHandoff` | Verified, tokened joint ownership handoff |
 | `/arm/control/trajectory_gate` | `rover_arm_real_driver/srv/ArmTrajectoryGate` | Enable a newly accepted trajectory by goal UUID or inhibit it |
 | `/arm/control/lease` | `std_msgs/msg/UInt64` | Refresh the current ownership token |
-| `/arm/telemetry/mission_control/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz position and velocity feedback for mission control and MoveIt |
+| `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz joint position and velocity feedback for Rover, GUI, and MoveIt |
 | `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate at 1 Hz and immediate fault/safety changes |
 | `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Detailed driver aggregate up to 10 Hz while ARM detail page is open |
 | `/arm/driver/high_rate_enabled` | `std_msgs/msg/Bool` | Rover demand state for the detailed GUI aggregate |
@@ -222,7 +222,7 @@ This starts the robot-state publisher, controller manager, joint-state broadcast
 ros2 control list_controllers
 ros2 topic echo /arm/control/status
 # Use separate terminals for continuous telemetry:
-ros2 topic echo /arm/telemetry/mission_control/joint_states
+ros2 topic echo /arm/telemetry/joint_states
 ros2 topic echo /arm/telemetry/rover
 ros2 topic echo /motor_stat_1
 ros2 topic echo /motor_stat_2

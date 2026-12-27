@@ -155,7 +155,7 @@ describe('RosTelemetryBridge', () => {
       ({ topic }) => topic.ros === roverClient && topic.name === '/fma/state',
     )!;
     const roverJointStates = subscriptions.find(
-      ({ topic }) => topic.ros === roverClient && topic.name === '/arm/telemetry/mission_control/joint_states',
+      ({ topic }) => topic.ros === roverClient && topic.name === '/arm/telemetry/joint_states',
     )!;
 
     roverFma.callback(fmaMessage(DriveMode.Velocity));

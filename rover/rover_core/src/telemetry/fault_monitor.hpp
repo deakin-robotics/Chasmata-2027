@@ -12,6 +12,7 @@
 #include <shared_ecam_alerts/reporter.hpp>
 #include <rover_drivetrain_real_driver/ecam_fault_monitor.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <shared_telemetry_interfaces/msg/arm_move_it_status.hpp>
 #include <rover_drivetrain_interfaces/msg/drivetrain_telemetry.hpp>
@@ -39,10 +40,14 @@ public:
     subscriptions_.push_back(node.create_subscription<rover_arm_interfaces::msg::ArmTelemetry>("/arm/telemetry/rover", 10,
       [this](const rover_arm_interfaces::msg::ArmTelemetry & value) {
         if (!arm_enabled_) return;
-        if (value.joint_states_valid && !value.joint_states.name.empty() &&
-            value.joint_states.name.size() == value.joint_states.position.size() &&
-            std::all_of(value.joint_states.position.begin(), value.joint_states.position.end(), [](double sample) { return std::isfinite(sample); })) last_arm_ = Clock::now();
         arm_feedback_valid_ = value.control_status_valid && value.control_status.hardware_active && value.control_status.feedback_fresh;
+      }));
+    subscriptions_.push_back(node.create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10,
+      [this](const sensor_msgs::msg::JointState & value) {
+        if (!arm_enabled_ || value.name.empty() || value.name.size() != value.position.size() ||
+            (!value.velocity.empty() && value.velocity.size() != value.name.size()) ||
+            !std::all_of(value.position.begin(), value.position.end(), [](double sample) { return std::isfinite(sample); })) return;
+        last_arm_ = Clock::now();
       }));
     subscriptions_.push_back(node.create_subscription<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/rover", 10,
       [this](const rover_drivetrain_interfaces::msg::DrivetrainTelemetry & value) {

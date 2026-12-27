@@ -10,6 +10,7 @@
 #include <rover_arm_real_driver/srv/arm_handoff.hpp>
 #include <shared_telemetry_interfaces/msg/arm_control_status.hpp>
 #include <map>
+#include <algorithm>
 #include <shared_telemetry_interfaces/msg/fma_state.hpp>
 #include "rover/rover_node.hpp"
 #include <rover_arm_mock_driver/rover_arm_mock_driver.hpp>
@@ -34,7 +35,125 @@ TEST_F(ArmBackendSelection, MockSelectionCreatesSimulatorEndpoints)
   auto action = rclcpp_action::create_client<control_msgs::action::FollowJointTrajectory>(client,
     "/arm_controller/follow_joint_trajectory");
   EXPECT_TRUE(action->wait_for_action_server(2s));
-  EXPECT_EQ(client->count_publishers("/arm/telemetry/mission_control/joint_states"), 1u);
+  EXPECT_EQ(client->count_publishers("/arm/telemetry/joint_states"), 1u);
+}
+
+TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFailures)
+{
+  using Trajectory = control_msgs::action::FollowJointTrajectory;
+  using Status = shared_telemetry_interfaces::msg::ArmControlStatus;
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({rclcpp::Parameter("arm_backend", "mock")});
+  auto rover_node = rover::make_rover_node(options);
+  auto driver = std::make_shared<rclcpp::Node>("mock_trajectory_driver");
+  auto client = std::make_shared<rclcpp::Node>("mock_trajectory_client");
+  auto state_pub = driver->create_publisher<sensor_msgs::msg::JointState>(
+    "/arm/telemetry/joint_states", 10);
+  auto status_pub = driver->create_publisher<Status>("/arm/control/status", rclcpp::QoS(1).reliable().transient_local());
+  uint64_t received_status_count = 0;
+  bool received_inhibited = false;
+  auto status_sub = client->create_subscription<Status>("/arm/control/status", rclcpp::QoS(10).reliable(),
+    [&](const Status & message) { ++received_status_count; received_inhibited = message.motion_inhibited; });
+  sensor_msgs::msg::JointState actual_state;
+  actual_state.name = {"base_joint", "shoulder_joint", "elbow_joint", "yaw_joint", "pitch_joint", "roll_joint"};
+  actual_state.position.assign(6, 0.0);
+  actual_state.velocity.assign(6, 0.0);
+  bool accepting_commands = true;
+  auto commands = driver->create_subscription<sensor_msgs::msg::JointState>("/arm/driver/joint_commands", 10,
+    [state_pub, &actual_state, &accepting_commands](const sensor_msgs::msg::JointState & command) {
+      if (!accepting_commands) return;
+      for (size_t i = 0; i < command.name.size(); ++i) {
+        const auto found = std::find(actual_state.name.begin(), actual_state.name.end(), command.name[i]);
+        if (found != actual_state.name.end()) actual_state.position[static_cast<size_t>(found - actual_state.name.begin())] = command.position[i] + 0.005;
+      }
+      state_pub->publish(actual_state);
+    });
+  Status status;
+  status.hardware_active = status.estop_clear = status.feedback_fresh = status.motor_status_safe = true;
+  auto status_timer = driver->create_wall_timer(50ms, [&] { status_pub->publish(status); });
+  auto state_timer = driver->create_wall_timer(50ms, [&] { state_pub->publish(actual_state); });
+
+  auto action = rclcpp_action::create_client<Trajectory>(client, "/arm_controller/follow_joint_trajectory");
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(rover_node);
+  executor.add_node(driver);
+  executor.add_node(client);
+  const auto spin_until = [&](const auto & predicate, std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+      executor.spin_some();
+      if (predicate()) return true;
+      std::this_thread::sleep_for(5ms);
+    }
+    return false;
+  };
+  ASSERT_TRUE(action->wait_for_action_server(2s));
+  ASSERT_TRUE(spin_until([&] { return status_pub->get_subscription_count() > 0 && commands->get_publisher_count() > 0; }, 2s));
+
+  Trajectory::Goal goal;
+  goal.trajectory.joint_names = {"base_joint", "shoulder_joint", "elbow_joint"};
+  trajectory_msgs::msg::JointTrajectoryPoint point;
+  point.positions = {0.1, 0.1, 0.1};
+  point.time_from_start.sec = 0;
+  point.time_from_start.nanosec = 50000000;
+  goal.trajectory.points.push_back(point);
+  bool feedback_received = false;
+  double final_desired_base = 0.0;
+  double final_actual_base = 0.0;
+  rclcpp_action::Client<Trajectory>::SendGoalOptions goal_options;
+  goal_options.feedback_callback = [&](auto, const std::shared_ptr<const Trajectory::Feedback> feedback) {
+    if (feedback->joint_names.empty()) return;
+    const auto found = std::find(feedback->joint_names.begin(), feedback->joint_names.end(), "base_joint");
+    if (found == feedback->joint_names.end()) return;
+    const auto index = static_cast<size_t>(found - feedback->joint_names.begin());
+    final_desired_base = feedback->desired.positions[index];
+    final_actual_base = feedback->actual.positions[index];
+    feedback_received = true;
+  };
+  auto accepted = action->async_send_goal(goal, goal_options);
+  ASSERT_TRUE(spin_until([&] { return accepted.wait_for(0s) == std::future_status::ready; }, 2s));
+  auto handle = accepted.get();
+  ASSERT_NE(handle, nullptr);
+  auto result = action->async_get_result(handle);
+  ASSERT_TRUE(spin_until([&] { return result.wait_for(0s) == std::future_status::ready; }, 2s));
+  EXPECT_EQ(result.get().code, rclcpp_action::ResultCode::SUCCEEDED);
+  ASSERT_TRUE(feedback_received);
+  EXPECT_NEAR(final_actual_base - final_desired_base, 0.005, 1e-9);
+
+  status.motion_inhibited = true;
+  auto faulted = action->async_send_goal(goal);
+  ASSERT_TRUE(spin_until([&] { return faulted.wait_for(0s) == std::future_status::ready; }, 2s));
+  auto faulted_handle = faulted.get();
+  ASSERT_NE(faulted_handle, nullptr);
+  auto faulted_result = action->async_get_result(faulted_handle);
+  ASSERT_TRUE(spin_until([&] { return faulted_result.wait_for(0s) == std::future_status::ready; }, 2s));
+  const auto fault_result = faulted_result.get();
+  EXPECT_EQ(fault_result.code, rclcpp_action::ResultCode::ABORTED);
+  ASSERT_NE(fault_result.result, nullptr);
+  EXPECT_EQ(fault_result.result->error_code, Trajectory::Result::PATH_TOLERANCE_VIOLATED);
+
+  status.motion_inhibited = false;
+  const auto status_count_before_clear = received_status_count;
+  ASSERT_TRUE(spin_until([&] {
+    return received_status_count > status_count_before_clear && !received_inhibited;
+  }, 1s));
+  accepting_commands = false;
+  actual_state.position.assign(6, 0.0);
+  goal.goal_time_tolerance.nanosec = 100000000;
+  auto not_reached = action->async_send_goal(goal);
+  ASSERT_TRUE(spin_until([&] { return not_reached.wait_for(0s) == std::future_status::ready; }, 2s));
+  auto not_reached_handle = not_reached.get();
+  ASSERT_NE(not_reached_handle, nullptr);
+  auto not_reached_result = action->async_get_result(not_reached_handle);
+  ASSERT_TRUE(spin_until([&] { return not_reached_result.wait_for(0s) == std::future_status::ready; }, 2s));
+  const auto goal_result = not_reached_result.get();
+  EXPECT_EQ(goal_result.code, rclcpp_action::ResultCode::ABORTED);
+  ASSERT_NE(goal_result.result, nullptr);
+  EXPECT_EQ(goal_result.result->error_code, Trajectory::Result::GOAL_TOLERANCE_VIOLATED);
+
+  executor.remove_node(client);
+  executor.remove_node(driver);
+  executor.remove_node(rover_node);
 }
 
 TEST_F(ArmBackendSelection, InvalidSelectionFails)
@@ -71,7 +190,7 @@ TEST_F(ArmBackendSelection, DisabledRejectsModesWithoutArmEndpoints)
     ASSERT_TRUE(wait([&] { return latest.arm.rejected == mode; }));
     EXPECT_TRUE(latest.arm.confirmed.empty());
   }
-  EXPECT_EQ(client->count_publishers("/arm/telemetry/mission_control/joint_states"), 0u);
+  EXPECT_EQ(client->count_publishers("/arm/telemetry/joint_states"), 0u);
   EXPECT_EQ(client->count_publishers("/arm/direct_drive"), 0u);
   EXPECT_FALSE(action->action_server_is_ready());
   executor.remove_node(client); executor.remove_node(node);
@@ -149,7 +268,7 @@ TEST_F(ArmBackendSelection, RealBackendRejectsRequestsWithoutSimulatorEndpoints)
   }
   EXPECT_TRUE(rejected);
   EXPECT_TRUE(latest.arm.confirmed.empty());
-  EXPECT_EQ(client->count_publishers("/arm/telemetry/mission_control/joint_states"), 0u);
+  EXPECT_EQ(client->count_publishers("/arm/telemetry/joint_states"), 0u);
   EXPECT_TRUE(action->action_server_is_ready());
   EXPECT_EQ(client->count_publishers("/arm/direct_drive"), 1u);
   executor.remove_node(client); executor.remove_node(node);

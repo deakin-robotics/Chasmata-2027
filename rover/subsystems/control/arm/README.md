@@ -21,7 +21,7 @@ flowchart LR
       bridge[nobleo_socketcan_bridge<br/>upstream package]
       motors[Six arm motors<br/>CAN IDs 0x01 to 0x06]
       telemetry[/motor_stat_1<br/>/motor_stat_2]
-      states[/arm/telemetry/mission_control/joint_states]
+      states[/arm/telemetry/joint_states]
       aggregate[/arm/telemetry/rover<br/>/arm/telemetry/gui]
       status[/arm/control/status]
       cm --> trajectory
@@ -102,7 +102,7 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](real/driver
 | `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Physically confirm calibrated encoder turn after feedback loss |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Control gated trajectory action in radians |
 | `/arm_real_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Internal driver trajectory controller |
-| `/arm/telemetry/mission_control/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz position and velocity feedback for mission control and MoveIt |
+| `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz joint position and velocity feedback for Rover, GUI, and MoveIt |
 | `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate at 1 Hz and immediate fault/safety changes |
 | `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Detailed aggregate up to 10 Hz while ARM detail page is open |
 | `/arm/telemetry/high_rate_request` | `shared_telemetry_interfaces/msg/TelemetryDemand` | GUI-to-Rover lease for detailed ARM telemetry |

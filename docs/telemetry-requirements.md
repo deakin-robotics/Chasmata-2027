@@ -48,12 +48,13 @@ invalid; the driver must not substitute zero values for missing measurements.
 
 ### ARM telemetry topics
 
-The selected ARM driver publishes `/arm/telemetry/mission_control/joint_states` continuously
-at 10 Hz as `sensor_msgs/msg/JointState`. It provides position and velocity
-feedback for the mission-control arm model, Rover mock control, and MoveIt.
+The selected ARM driver publishes `/arm/telemetry/joint_states` continuously
+at 10 Hz as `sensor_msgs/msg/JointState`. It is the sole joint position and
+velocity feed for Rover, the GUI arm model, and MoveIt.
 
 The driver publishes the same `rover_arm_interfaces/msg/ArmTelemetry` aggregate
-on two topics:
+on two topics. The aggregate contains control status, joint commands, motor
+telemetry, and direct commands; joint states are only on the dedicated topic.
 
 - `/arm/telemetry/rover` at 1 Hz, with immediate fault and safety updates for
   Rover monitoring and recovery.

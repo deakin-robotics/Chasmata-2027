@@ -19,7 +19,7 @@ import { RosConnection } from './ros-connection';
 import { RosHeartbeatMonitor } from './ros-heartbeat-monitor';
 
 const FMA_STATE_TOPIC = '/fma/state';
-const JOINT_STATE_TOPIC = '/arm/telemetry/mission_control/joint_states';
+const JOINT_STATE_TOPIC = '/arm/telemetry/joint_states';
 const FMA_STATE_MESSAGE_TYPE = 'shared_telemetry_interfaces/msg/FmaState';
 const JOINT_STATE_MESSAGE_TYPE = 'sensor_msgs/JointState';
 
@@ -111,7 +111,6 @@ export class RosTelemetryBridge {
       const telemetry = message as {
         control_status_valid?: boolean; control_status_age_ms?: number;
         control_status?: { hardware_active?: unknown; feedback_fresh?: unknown; joint_names?: unknown; joint_can_ids?: unknown };
-        joint_states_valid?: boolean; joint_states_age_ms?: number; joint_states?: JointStateMessage;
         joint_commands_valid?: boolean; joint_commands?: JointStateMessage;
         motor_telemetry_valid?: boolean;
         motor_status?: Array<{ id?: unknown; temp?: unknown; current?: unknown; speed?: unknown; angle?: unknown }>;
@@ -123,10 +122,6 @@ export class RosTelemetryBridge {
         liveReceived.add('arm_status');
         this.armTelemetry.setFeedbackStatus(telemetry.control_status.hardware_active, telemetry.control_status.feedback_fresh);
         this.armTelemetry.setJointMapping(telemetry.control_status.joint_names, telemetry.control_status.joint_can_ids);
-      }
-      if (telemetry.joint_states_valid && telemetry.joint_states) {
-        liveReceived.add('arm_joints');
-        this.handleJointStateMessage(telemetry.joint_states);
       }
       if (telemetry.joint_commands_valid && telemetry.joint_commands) {
         liveReceived.add('arm_trajectory');

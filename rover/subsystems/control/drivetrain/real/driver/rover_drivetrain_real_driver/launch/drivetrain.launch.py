@@ -99,7 +99,7 @@ def _launch_nodes(context):
             package='controller_manager',
             executable='ros2_control_node',
             namespace=NAMESPACE,
-            parameters=[controllers_file],
+            parameters=[controllers_file, {'robot_description': robot_description}],
             output='screen',
         ),
         *[action for _, action in spawners],
