@@ -3,8 +3,10 @@
 #include <memory>
 #include <rclcpp/rclcpp.hpp>
 #include <stdexcept>
+#include <thread>
 
 #include "ecam_alerts/source.hpp"
+#include "ecam_alerts/reporter.hpp"
 #include "ecam_alerts/state.hpp"
 
 namespace
@@ -78,5 +80,107 @@ TEST(EcamAlertSource, ValidatesAndNormalizesCodes)
   source.clear_all();
   EXPECT_TRUE(source.active_codes().empty());
   node.reset();
+  rclcpp::shutdown();
+}
+
+TEST(EcamReporter, CombinesReportersAndRestoresAfterOwnerRestart)
+{
+  int argc = 0;
+  rclcpp::init(argc, nullptr);
+  auto node = std::make_shared<rclcpp::Node>("ecam_reporter_test");
+  auto subsystem = std::make_shared<rclcpp::Node>("ecam_subsystem_test");
+  auto owner = std::make_unique<ecam_alerts::RoverAlertOwner>(*node);
+  ecam_alerts::Reporter arm(*subsystem, "arm"), drive(*subsystem, "drive");
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node);
+  executor.add_node(subsystem);
+  std::vector<std::string> codes;
+  auto subscription = node->create_subscription<telemetry_interfaces::msg::EcamAlertSourceSnapshot>(
+    ecam_alerts::kSourceTopic, ecam_alerts::snapshot_qos(),
+    [&](const telemetry_interfaces::msg::EcamAlertSourceSnapshot & message) {
+      if (message.source == "rover") codes = message.active_codes;
+    });
+  const auto wait = [&](const auto & condition) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+    while (!condition() && std::chrono::steady_clock::now() < deadline) {
+      executor.spin_some();
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return condition();
+  };
+  arm.raise("SHARED_FAULT");
+  drive.raise("SHARED_FAULT");
+  drive.raise("DRIVE_FAULT");
+  ASSERT_TRUE(wait([&] { return codes.size() == 2; }));
+  arm.clear("SHARED_FAULT");
+  drive.clear("DRIVE_FAULT");
+  ASSERT_TRUE(wait([&] { return codes == std::vector<std::string>{"SHARED_FAULT"}; }));
+  owner.reset();
+  codes = {"waiting for owner"};
+  owner = std::make_unique<ecam_alerts::RoverAlertOwner>(*node);
+  ASSERT_TRUE(wait([&] { return codes == std::vector<std::string>{"SHARED_FAULT"}; }));
+  drive.clear("SHARED_FAULT");
+  ASSERT_TRUE(wait([&] { return codes.empty(); }));
+  rclcpp::shutdown();
+}
+
+TEST(EcamReporter, StaleAndMissingReportersPreserveFaultsAndRecover)
+{
+  int argc = 0;
+  rclcpp::init(argc, nullptr);
+  auto node = std::make_shared<rclcpp::Node>("ecam_stale_test");
+  ecam_alerts::RoverAlertOwner owner(*node);
+  owner.expect_reporter("arm");
+  auto reporter = std::make_unique<ecam_alerts::Reporter>(*node, "arm");
+  reporter->raise("ARM_FAULT");
+  const auto has = [&](const std::string & code) {
+    const auto & codes = owner.source().active_codes();
+    return std::find(codes.begin(), codes.end(), code) != codes.end();
+  };
+  const auto wait = [&](const auto & predicate) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+    while (!predicate() && std::chrono::steady_clock::now() < end) {
+      rclcpp::spin_some(node);
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return predicate();
+  };
+  ASSERT_TRUE(wait([&] { return has("ARM_FAULT"); }));
+  reporter.reset();
+  ASSERT_TRUE(wait([&] { return has(ecam_alerts::kRoverReporterStale); }));
+  EXPECT_TRUE(has("ARM_FAULT"));
+  reporter = std::make_unique<ecam_alerts::Reporter>(*node, "arm");
+  reporter->raise("ARM_FAULT");
+  ASSERT_TRUE(wait([&] { return !has(ecam_alerts::kRoverReporterStale) && has("ARM_FAULT"); }));
+  owner.expect_reporter("missing");
+  ASSERT_TRUE(wait([&] { return has(ecam_alerts::kRoverReporterStale); }));
+  ecam_alerts::Reporter recovered(*node, "missing");
+  ASSERT_TRUE(wait([&] { return !has(ecam_alerts::kRoverReporterStale); }));
+  EXPECT_TRUE(has("ARM_FAULT"));
+  rclcpp::shutdown();
+}
+
+TEST(EcamReporter, BaseStationFlagsExpectedReporterThatNeverStarts)
+{
+  int argc = 0;
+  rclcpp::init(argc, nullptr);
+  auto node = std::make_shared<rclcpp::Node>("base_ecam_stale_test");
+  ecam_alerts::AlertOwner owner(*node, "basestation");
+  owner.expect_reporter("network");
+  const auto has_stale = [&] {
+    const auto & codes = owner.source().active_codes();
+    return std::find(codes.begin(), codes.end(), ecam_alerts::kBaseStationReporterStale) != codes.end();
+  };
+  const auto wait = [&](bool stale) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+    while (has_stale() != stale && std::chrono::steady_clock::now() < end) {
+      rclcpp::spin_some(node);
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return has_stale() == stale;
+  };
+  ASSERT_TRUE(wait(true));
+  ecam_alerts::Reporter reporter(*node, "network", "basestation");
+  ASSERT_TRUE(wait(false));
   rclcpp::shutdown();
 }

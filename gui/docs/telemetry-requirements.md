@@ -8,8 +8,10 @@ validation, and safety enforcement of that telemetry.
 
 ## Delivery rules
 
-Telemetry is divided into immediate state-change updates, 10 Hz dynamic
-telemetry, 1 Hz operational telemetry, and a complete 1 Hz recovery snapshot.
+Telemetry is divided into immediate state-change updates, dynamic telemetry,
+operational telemetry, and a complete 1 Hz recovery snapshot. DRIVE live
+telemetry is requested while any GUI displays the DRIVE page and is capped at
+10 Hz; actual updates depend on bus capacity.
 
 Every telemetry value must include validity or staleness information. When ROS
 is connected, the GUI must show unavailable or unknown state when data is stale
@@ -37,12 +39,14 @@ The rover must publish the following immediately whenever they change:
 
 ### 10 Hz dynamic telemetry
 
-The rover must publish the following at 10 Hz:
+The following dynamic telemetry has a 10 Hz target where available. DRIVE live
+updates are requested while the DRIVE page is open and capped at 10 Hz, subject
+to bus capacity:
 
 - Commanded and actual wheel velocity.
 - Wheel position and odometry.
 - Arm joint position and velocity.
-- Arm current/torque where available.
+- Arm motor current.
 - Gimbal position and movement/control state.
 - Network latency and link-quality measurements where available.
 
@@ -132,14 +136,22 @@ not a rover result and is not included in the rover's `result` enumeration.
 
 ## System Display requirements
 
+The current ARM and DRIVE implementations provide a subset of the requirements
+below. See `rover/rover/src/telemetry/README.md` for the connected topics. A
+1 Hz recovery snapshot reports the available values and identifies categories
+that do not yet have telemetry sources.
+
 | SD page | Required telemetry |
 |---|---|
-| `DRIVE` | Commanded/actual wheel velocity, odometry, motor current/temperature, motor-driver state, faults, and RS485 health. |
-| `ARM` | Joint position/velocity, current/torque where available, temperature, faults, CAN health, sensor validity, and planner state. Control mode, joint limits, and LAW/protection annunciation remain in the FMA. |
+| `DRIVE` | Commanded/actual wheel velocity, planar odometry (position, heading and speed), and raw motor current/temperature. |
+| `ARM` | Joint position/velocity and commands; per-motor angle, speed, current, temperature, bus voltage/current and motor mode; planner state. Control mode, joint limits, and LAW/protection annunciation remain in the FMA. |
 | `POWER` | Battery voltage/current, total power, and power-rail/subsystem health where available. |
 | `LINK` | Network latency, packet loss/link quality where available, ROS node/service health, controller connection, and watchdog state. |
 | `CAMERA` | Front, Arm, and Gimbal camera availability; stream health; reconnect state; latency where available; and Gimbal position/control state. Authoritative Gimbal ownership remains in the FMA. |
 | `SYSTEM` | ROS node/service health, CPU/memory/storage/system temperature where available, LED state, and overall diagnostics. E-stop state remains in FMA/ECAM. |
+
+ARM and DRIVE faults and communication failures are presented through ECAM;
+the System Display presents telemetry rather than fault annunciations.
 
 ## Gimbal telemetry
 
