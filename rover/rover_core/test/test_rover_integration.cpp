@@ -134,7 +134,7 @@ TEST_F(RoverIntegrationTest, MockSubsystemFaultsRaiseAndClearEcam)
   std::vector<std::string> codes;
   auto alerts = client_->create_subscription<shared_telemetry_interfaces::msg::EcamAlertSourceSnapshot>(
     "/ecam/alerts/source", rclcpp::QoS(1).reliable().transient_local(),
-    [&](const shared_telemetry_interfaces::msg::EcamAlertSourceSnapshot & message) { if (message.source == "arm-faults") codes = message.active_codes; });
+    [&](const shared_telemetry_interfaces::msg::EcamAlertSourceSnapshot & message) { if (message.source == "rover") codes = message.active_codes; });
   auto has = [&](const std::string & code) { return std::find(codes.begin(), codes.end(), code) != codes.end(); };
   rover_drivetrain_interfaces::msg::DrivetrainTelemetry drive_fault; drive_fault.wheels.resize(4);
   drive_fault.wheels[0].raw_fault_valid = true; drive_fault.wheels[0].raw_fault = 2;

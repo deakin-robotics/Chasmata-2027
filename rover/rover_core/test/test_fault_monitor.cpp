@@ -13,7 +13,8 @@ TEST(FaultMonitor, PublishesAndClearsOnlyTheAffectedFaults)
   int argc = 0;
   rclcpp::init(argc, nullptr);
   auto node = std::make_shared<rclcpp::Node>("fault_monitor_test");
-  rover::telemetry::FaultMonitor monitor(*node, false, true, false, true);
+  rover::telemetry::FaultMonitor monitor(*node, true, true, false, true);
+  shared_ecam_alerts::Reporter arm_faults(*node, "arm-faults");
   auto drive = node->create_publisher<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/rover", 10);
   auto planner = node->create_publisher<shared_telemetry_interfaces::msg::ArmMoveItStatus>("/arm/ik/status", 10);
   auto estop = node->create_publisher<std_msgs::msg::Bool>("/estop", 10);
