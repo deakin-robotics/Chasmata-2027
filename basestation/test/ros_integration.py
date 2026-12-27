@@ -24,7 +24,7 @@ class BaseStationRosTests(unittest.TestCase):
         cls.status = []
         cls.feedback = []
         cls.node.create_subscription(Empty, "/basestation/heartbeat", lambda msg: cls.heartbeats.append(time.monotonic()), 10)
-        cls.node.create_subscription(JointState, "/arm/telemetry/mission_control/joint_states", lambda msg: cls.joints.append(msg), 10)
+        cls.node.create_subscription(JointState, "/arm/telemetry/joint_states", lambda msg: cls.joints.append(msg), 10)
         cls.node.create_subscription(ArmMoveItStatus, "/arm/ik/status", lambda msg: cls.status.append(msg), 10)
         cls.node.create_subscription(FollowJointTrajectory.Impl.FeedbackMessage,
             "/arm_controller/follow_joint_trajectory/_action/feedback", lambda msg: cls.feedback.append(msg.feedback), 10)

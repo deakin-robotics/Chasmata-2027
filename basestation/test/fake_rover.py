@@ -18,7 +18,7 @@ class FakeRover(Node):
         self.locked = False
         self.ownership = self.create_publisher(UInt8, "/arm/ik/position_mode", 10)
         self.create_subscription(Bool, "/arm/ik/orientation_lock", self.set_lock, 10)
-        self.joints = self.create_publisher(JointState, "/arm/telemetry/mission_control/joint_states", 10)
+        self.joints = self.create_publisher(JointState, "/arm/telemetry/joint_states", 10)
         self.create_timer(0.1, self.publish_joints)
         self.create_subscription(String, "/test/trajectory_behaviour", self.set_behaviour, 10)
         self.server = ActionServer(self, FollowJointTrajectory, "/arm_controller/follow_joint_trajectory",

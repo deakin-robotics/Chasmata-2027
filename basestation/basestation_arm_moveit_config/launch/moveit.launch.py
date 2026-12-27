@@ -5,8 +5,8 @@ from moveit_configs_utils import MoveItConfigsBuilder
 
 def generate_launch_description():
     joint_state_remappings = [
-        ('joint_states', '/arm/telemetry/mission_control/joint_states'),
-        ('/joint_states', '/arm/telemetry/mission_control/joint_states'),
+        ('joint_states', '/arm/telemetry/joint_states'),
+        ('/joint_states', '/arm/telemetry/joint_states'),
     ]
 
     moveit_config = (
