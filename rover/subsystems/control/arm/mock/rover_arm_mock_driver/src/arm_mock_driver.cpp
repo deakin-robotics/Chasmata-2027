@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <set>
 #include <string>
 
 namespace rover_arm_mock_driver
@@ -10,6 +11,8 @@ namespace rover_arm_mock_driver
 namespace
 {
 constexpr std::array<const char *, 6> names{"base_joint", "shoulder_joint", "elbow_joint", "yaw_joint", "pitch_joint", "roll_joint"};
+constexpr double max_velocity_rad_s = 0.5;
+constexpr auto velocity_command_timeout = std::chrono::milliseconds(500);
 const std::map<std::string, std::pair<double, double>> limits{
   {"base_joint", {-3.228859116, 3.228859116}}, {"shoulder_joint", {-0.087266463, 3.228859116}},
   {"elbow_joint", {-0.087266463, 4.799655442}}, {"yaw_joint", {-1.658062789, 3.228859116}},
@@ -25,8 +28,8 @@ ArmMockDriver::ArmMockDriver(const rclcpp::NodeOptions & options) : Node("rover_
   status_pub_ = create_publisher<shared_telemetry_interfaces::msg::ArmControlStatus>(
     "/arm/control/status", rclcpp::QoS(1).reliable().transient_local());
   alerts_ = std::make_unique<shared_ecam_alerts::Reporter>(*this, "arm-faults");
-  command_sub_ = create_subscription<sensor_msgs::msg::JointState>("/arm/driver/joint_commands", 10,
-    [this](const sensor_msgs::msg::JointState & msg) { on_command(msg); });
+  command_sub_ = create_subscription<shared_arm_interfaces::msg::ArmJointCommand>("/arm/driver/joint_commands", 1,
+    [this](const shared_arm_interfaces::msg::ArmJointCommand & msg) { on_command(msg); });
   high_rate_sub_ = create_subscription<std_msgs::msg::Bool>("/arm/driver/high_rate_enabled", 10,
     [this](const std_msgs::msg::Bool & msg) { high_rate_enabled_ = msg.data; });
   fault_service_ = create_service<srv::SetFault>("/mock/arm/set_fault",
@@ -39,31 +42,42 @@ ArmMockDriver::ArmMockDriver(const rclcpp::NodeOptions & options) : Node("rover_
   publish_state();
 }
 
-void ArmMockDriver::on_command(const sensor_msgs::msg::JointState & command)
+void ArmMockDriver::on_command(const shared_arm_interfaces::msg::ArmJointCommand & command)
 {
-  if (command.position.empty() ||
+  if (command.position_joint_names.size() != command.positions.size() ||
+    command.velocity_joint_names.size() != command.velocities.size() ||
+    (command.position_joint_names.empty() && command.velocity_joint_names.empty()) ||
     std::any_of(faults_.begin(), faults_.end(), [](std::uint8_t value) { return value != 0; })) return;
-  std::map<std::string, double> requested;
-  if (command.name.empty()) {
-    if (command.position.size() != names.size()) return;
-    for (size_t i = 0; i < names.size(); ++i) requested[names[i]] = command.position[i];
-  } else {
-    if (command.name.size() != command.position.size()) return;
-    for (size_t i = 0; i < command.name.size(); ++i) {
-      if (!limits.count(command.name[i]) || !std::isfinite(command.position[i]) || requested.count(command.name[i])) return;
-      requested[command.name[i]] = command.position[i];
-    }
+
+  std::set<std::string> received_names;
+  for (size_t i = 0; i < command.position_joint_names.size(); ++i) {
+    const auto & name = command.position_joint_names[i];
+    if (!limits.count(name) || !std::isfinite(command.positions[i]) || !received_names.insert(name).second) return;
   }
-  if (std::any_of(requested.begin(), requested.end(), [](const auto & entry) {
-    return !std::isfinite(entry.second);
-  })) return;
-  for (const auto & [name, value] : requested) {
+  for (size_t i = 0; i < command.velocity_joint_names.size(); ++i) {
+    const auto & name = command.velocity_joint_names[i];
+    if (!limits.count(name) || !std::isfinite(command.velocities[i]) || !received_names.insert(name).second) return;
+  }
+
+  for (size_t i = 0; i < command.position_joint_names.size(); ++i) {
+    const auto & name = command.position_joint_names[i];
     const auto [low, high] = limits.at(name);
-    positions_[name] = std::clamp(value, low, high);
+    positions_[name] = std::clamp(command.positions[i], low, high);
+    velocity_commands_.erase(name);
   }
-  joint_commands_ = command;
-  joint_commands_.header.stamp = now();
+  for (size_t i = 0; i < command.velocity_joint_names.size(); ++i) {
+    velocity_commands_[command.velocity_joint_names[i]] =
+      std::clamp(command.velocities[i], -max_velocity_rad_s, max_velocity_rad_s);
+  }
+  if (!command.position_joint_names.empty()) {
+    joint_commands_ = sensor_msgs::msg::JointState{};
+    joint_commands_.header.stamp = now();
+    joint_commands_.name = command.position_joint_names;
+    for (const auto & name : command.position_joint_names) joint_commands_.position.push_back(positions_.at(name));
+  }
   last_command_ = std::chrono::steady_clock::now();
+  if (!command.position_joint_names.empty()) last_position_command_ = last_command_;
+  if (!command.velocity_joint_names.empty()) last_velocity_command_ = last_command_;
 }
 
 void ArmMockDriver::on_fault(const std::shared_ptr<srv::SetFault::Request> request,
@@ -83,6 +97,13 @@ void ArmMockDriver::on_fault(const std::shared_ptr<srv::SetFault::Request> reque
 void ArmMockDriver::publish_state()
 {
   const auto now_steady = std::chrono::steady_clock::now();
+  if (std::any_of(faults_.begin(), faults_.end(), [](std::uint8_t value) { return value != 0; }) ||
+    (last_velocity_command_ != std::chrono::steady_clock::time_point{} &&
+    now_steady - last_velocity_command_ > velocity_command_timeout))
+  {
+    velocity_commands_.clear();
+    last_velocity_command_ = {};
+  }
   const auto previous_positions = joint_state_.position;
   const auto previous_velocities = velocities_;
   const double elapsed = last_state_ == std::chrono::steady_clock::time_point{} ? 0.0 :
@@ -90,7 +111,16 @@ void ArmMockDriver::publish_state()
   joint_state_ = sensor_msgs::msg::JointState{};
   joint_state_.header.stamp = now();
   for (size_t i = 0; i < names.size(); ++i) {
-    const auto position = positions_.at(names[i]);
+    const auto & name = names[i];
+    double position = positions_.at(name);
+    const auto velocity_command = velocity_commands_.find(name);
+    if (elapsed > 0.0 && velocity_command != velocity_commands_.end()) {
+      const auto [low, high] = limits.at(name);
+      const auto requested = position + velocity_command->second * elapsed;
+      position = std::clamp(requested, low, high);
+      if (position != requested) velocity_commands_[name] = 0.0;
+      positions_[name] = position;
+    }
     joint_state_.name.emplace_back(names[i]);
     joint_state_.position.push_back(position);
     velocities_[i] = elapsed > 0.0 && previous_positions.size() == names.size() ?
@@ -132,7 +162,7 @@ void ArmMockDriver::publish_telemetry(bool rover_update)
   message.joint_commands = joint_commands_;
   message.joint_commands_valid = !joint_commands_.name.empty() && !joint_commands_.position.empty();
   message.joint_commands_age_ms = message.joint_commands_valid ? static_cast<uint32_t>(std::min<int64_t>(UINT32_MAX,
-    std::chrono::duration_cast<std::chrono::milliseconds>(steady_now - last_command_).count())) : UINT32_MAX;
+    std::chrono::duration_cast<std::chrono::milliseconds>(steady_now - last_position_command_).count())) : UINT32_MAX;
   message.motor_telemetry_valid = true;
   message.motor_telemetry_age_ms = 0;
   for (size_t i = 0; i < names.size(); ++i) {
@@ -154,12 +184,19 @@ void ArmMockDriver::publish_telemetry(bool rover_update)
     message.motor_detail.push_back(detail);
     rover_arm_interfaces::msg::ArmCommand command;
     command.id = static_cast<uint32_t>(i + 1);
-    command.mode = rover_arm_interfaces::msg::ArmCommand::POSITION;
-    command.value = positions_.at(names[i]) * 180.0 / 3.14159265358979323846;
+    const auto velocity_command = velocity_commands_.find(names[i]);
+    if (velocity_command != velocity_commands_.end()) {
+      command.mode = rover_arm_interfaces::msg::ArmCommand::SPEED;
+      command.value = velocity_command->second * 60.0 / (2.0 * std::acos(-1.0));
+    } else {
+      command.mode = rover_arm_interfaces::msg::ArmCommand::POSITION;
+      command.value = positions_.at(names[i]) * 180.0 / std::acos(-1.0);
+    }
     message.direct_commands.push_back(command);
   }
-  message.direct_commands_valid = message.joint_commands_valid;
-  message.direct_commands_age_ms = message.joint_commands_age_ms;
+  message.direct_commands_valid = last_command_ != std::chrono::steady_clock::time_point{};
+  message.direct_commands_age_ms = message.direct_commands_valid ? static_cast<uint32_t>(std::min<int64_t>(UINT32_MAX,
+    std::chrono::duration_cast<std::chrono::milliseconds>(steady_now - last_command_).count())) : UINT32_MAX;
 
   const bool motor_fault = !motor_safe;
   if (motor_fault) alerts_->raise("ARM_JOINT_FAULT"); else alerts_->clear("ARM_JOINT_FAULT");

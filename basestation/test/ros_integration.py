@@ -10,6 +10,7 @@ from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool, Empty
+from shared_arm_interfaces.msg import ArmJointCommand
 from shared_telemetry_interfaces.msg import ArmMoveItStatus
 from tf2_ros import Buffer, TransformListener
 
@@ -30,7 +31,7 @@ class BaseStationRosTests(unittest.TestCase):
             "/arm_controller/follow_joint_trajectory/_action/feedback", lambda msg: cls.feedback.append(msg.feedback), 10)
         cls.target = cls.node.create_publisher(PoseStamped, "/arm/ik/target_pose", 10)
         cls.lock = cls.node.create_publisher(Bool, "/arm/ik/orientation_lock", 10)
-        cls.joint_command = cls.node.create_publisher(JointState, "/arm/driver/joint_commands", 10)
+        cls.joint_command = cls.node.create_publisher(ArmJointCommand, "/arm/driver/joint_commands", 1)
         cls.tf = Buffer()
         cls.listener = TransformListener(cls.tf, cls.node)
 
@@ -109,11 +110,11 @@ class BaseStationRosTests(unittest.TestCase):
         self.assertTrue(self.wait(lambda: self.target.get_subscription_count() and self.lock.get_subscription_count() and self.joint_command.get_subscription_count()))
         self.lock.publish(Bool(data=False))
         self.wait(lambda: False, 0.2)
-        initial = JointState(name=["base_joint", "shoulder_joint", "elbow_joint"], position=[0.0, 0.5, 0.5])
+        initial = ArmJointCommand(position_joint_names=["base_joint", "shoulder_joint", "elbow_joint"], positions=[0.0, 0.5, 0.5])
         self.joint_command.publish(initial)
         self.assertTrue(self.wait(lambda: self.joints and abs(self.joints[-1].position[1] - 0.5) < 0.001))
         self.wait(lambda: False, 0.3)
-        self.joint_command.publish(JointState(name=["base_joint"], position=[0.5]))
+        self.joint_command.publish(ArmJointCommand(position_joint_names=["base_joint"], positions=[0.5]))
         self.assertTrue(self.wait(lambda: abs(self.joints[-1].position[0] - 0.5) < 0.001))
         self.wait(lambda: False, 0.3)
         target = self.make_target(request_id)

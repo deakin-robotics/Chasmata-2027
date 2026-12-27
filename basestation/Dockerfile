@@ -17,6 +17,7 @@ RUN apt-get update \
 
 WORKDIR /workspace
 COPY interfaces/shared_telemetry_interfaces /workspace/src/shared_telemetry_interfaces
+COPY interfaces/shared_arm_interfaces /workspace/src/shared_arm_interfaces
 COPY rover/shared/shared_ecam_alerts /workspace/src/shared_ecam_alerts
 COPY basestation/basestation_arm_moveit_config /workspace/src/basestation_arm_moveit_config
 COPY basestation/basestation_arm_moveit_demo /workspace/src/basestation_arm_moveit_demo

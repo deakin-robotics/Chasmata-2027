@@ -4,6 +4,7 @@
 #include "rover/arm_backend.hpp"
 #include <std_srvs/srv/trigger.hpp>
 #include <std_msgs/msg/u_int8.hpp>
+#include <shared_arm_interfaces/msg/arm_joint_command.hpp>
 #include <shared_telemetry_interfaces/msg/arm_control_status.hpp>
 
 namespace rover
@@ -32,13 +33,14 @@ public:
 private:
   void on_joint_state(const sensor_msgs::msg::JointState & message);
   void on_control_status(const shared_telemetry_interfaces::msg::ArmControlStatus & status);
-  void apply_deltas(const std::map<std::string, double> & deltas, double speed);
+  void apply_velocities(const std::map<std::string, double> & velocities);
   rclcpp_action::GoalResponse handle_goal(const rclcpp_action::GoalUUID &, std::shared_ptr<const FollowJointTrajectory::Goal> goal);
   rclcpp_action::CancelResponse handle_cancel(const std::shared_ptr<GoalHandleTrajectory>);
   void handle_accepted(const std::shared_ptr<GoalHandleTrajectory> goal_handle);
   void abort(const std::shared_ptr<GoalHandleTrajectory> & goal_handle, int32_t code, const std::string & message);
   void execute_trajectory(const std::shared_ptr<GoalHandleTrajectory> & goal_handle);
-  void publish_joint_command(const std::map<std::string, double> & positions);
+  void publish_joint_command(const std::map<std::string, double> & positions,
+    const std::map<std::string, double> & velocities = {});
   void publish_orientation();
   std::mutex joints_mutex_;
   std::map<std::string, double> positions_;
@@ -48,6 +50,9 @@ private:
   std::mutex status_mutex_;
   shared_telemetry_interfaces::msg::ArmControlStatus control_status_;
   std::chrono::steady_clock::time_point status_time_{};
+  std::mutex command_mutex_;
+  std::map<std::string, double> position_commands_, velocity_commands_;
+  std::chrono::steady_clock::time_point last_joy_time_{};
   std::mutex trajectory_mutex_;
   struct TrajectoryWorker { std::thread thread; std::shared_ptr<std::atomic<bool>> finished; };
   std::vector<TrajectoryWorker> trajectory_workers_;
@@ -58,7 +63,7 @@ private:
   std::optional<std::chrono::steady_clock::time_point> due_;
   std::string requested_mode_, arm_mode_;
   std::atomic<bool> orientation_locked_{false};
-  rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr joint_command_publisher_;
+  rclcpp::Publisher<shared_arm_interfaces::msg::ArmJointCommand>::SharedPtr joint_command_publisher_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_state_subscription_;
   rclcpp::Subscription<shared_telemetry_interfaces::msg::ArmControlStatus>::SharedPtr status_subscription_;
   rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr orientation_publisher_;

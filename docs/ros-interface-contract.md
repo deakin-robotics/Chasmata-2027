@@ -302,30 +302,31 @@ axes: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 buttons: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 ```
 
-The mock integrates each nonzero Arm axis using a 0.02 second step and
-0.5 rad/s per unit. That is simulator motion behavior.
+Rover maps each nonzero Arm axis to a velocity setpoint up to 0.5 rad/s. The
+mock driver integrates the latest setpoint at its 10 Hz state update.
 
-### Arm joint targets
+### Mock ARM joint commands
 
 ```yaml
 topic: /arm/driver/joint_commands
-type: sensor_msgs/msg/JointState
+type: shared_arm_interfaces/msg/ArmJointCommand
 publisher: Rover Control
 subscriber: rover_arm_mock_driver
 contract:
-  header: {type: std_msgs/msg/Header}
-  name: {type: string[]}
-  position: {type: float64[], unit: rad}
-  velocity: {type: float64[], unit: rad/s}
-  effort: {type: float64[]}
+  position_joint_names: {type: string[]}
+  positions: {type: float64[], unit: rad}
+  velocity_joint_names: {type: string[]}
+  velocities: {type: float64[], unit: rad/s}
 behavior:
-  position_min_length: 1
-  named_positions:
-    required_length: position.length
-    unknown_names: ignore
-  unnamed_positions:
-    required_length: 6
-    joint_order: [base_joint, shoulder_joint, elbow_joint, yaw_joint, pitch_joint, roll_joint]
+  position_names_match_positions: true
+  velocity_names_match_velocities: true
+  empty_groups_allowed: true
+  duplicate_or_unknown_names: reject_message
+  position_targets: immediate_and_clamped_to_joint_limits
+  velocity_setpoints: latest_per_named_joint_integrated_at_10_hz
+  velocity_limit_rad_s: 0.5
+  stale_velocity_timeout_ms: 500
+  omitted_joints: retain_previous_setpoint
   joint_limits_deg:
     base_joint: [-185, 185]
     shoulder_joint: [-5, 185]
@@ -333,26 +334,23 @@ behavior:
     yaw_joint: [-95, 185]
     pitch_joint: [-5, 215]
     roll_joint: [-185, 185]
-  ignored_fields: [header, velocity, effort]
-purpose: Target joint positions in radians.
+purpose: Combined per-joint position targets and velocity setpoints for the mock ARM driver.
 ```
 
 Example message:
 
 ```yaml
-header:
-  stamp: {sec: 0, nanosec: 0}
-  frame_id: ""
-name: [base_joint]
-position: [0.1]
-velocity: []
-effort: []
+position_joint_names: [base_joint, shoulder_joint]
+positions: [0.1, 0.5]
+velocity_joint_names: [yaw_joint, pitch_joint]
+velocities: [0.2, 0.0]
 ```
 
-The Rover mock ARM backend publishes setpoints to rover_arm_mock_driver. The driver
-applies configured position limits and reports simulated positions on
-/arm/telemetry/joint_states. The real ARM backend uses /arm/direct_drive and
-the gated trajectory action instead of this mock-driver command topic.
+The Rover mock ARM backend publishes trajectory position targets and manual or
+unlocked-wrist velocity setpoints together. The driver applies configured
+position and velocity limits and reports simulated positions on
+`/arm/telemetry/joint_states`. The real ARM backend uses `/arm/direct_drive`
+and the gated trajectory action instead of this mock-driver command topic.
 
 ### Real arm direct-drive command
 

@@ -6,6 +6,7 @@
 #include <control_msgs/action/follow_joint_trajectory.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <sensor_msgs/msg/joy.hpp>
+#include <shared_arm_interfaces/msg/arm_joint_command.hpp>
 #include <rover_arm_real_driver/msg/direct_drive.hpp>
 #include <rover_arm_real_driver/srv/arm_handoff.hpp>
 #include <shared_telemetry_interfaces/msg/arm_control_status.hpp>
@@ -47,6 +48,12 @@ TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFail
   auto rover_node = rover::make_rover_node(options);
   auto driver = std::make_shared<rclcpp::Node>("mock_trajectory_driver");
   auto client = std::make_shared<rclcpp::Node>("mock_trajectory_client");
+  auto mode_pub = client->create_publisher<std_msgs::msg::String>("/fma/arm/request", 10);
+  auto joy_pub = client->create_publisher<sensor_msgs::msg::Joy>("/arm/control/joy", 10);
+  shared_telemetry_interfaces::msg::FmaState fma;
+  auto fma_sub = client->create_subscription<shared_telemetry_interfaces::msg::FmaState>("/fma/state",
+    rclcpp::QoS(1).reliable().transient_local(),
+    [&](const shared_telemetry_interfaces::msg::FmaState & message) { fma = message; });
   auto state_pub = driver->create_publisher<sensor_msgs::msg::JointState>(
     "/arm/telemetry/joint_states", 10);
   auto status_pub = driver->create_publisher<Status>("/arm/control/status", rclcpp::QoS(1).reliable().transient_local());
@@ -59,12 +66,17 @@ TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFail
   actual_state.position.assign(6, 0.0);
   actual_state.velocity.assign(6, 0.0);
   bool accepting_commands = true;
-  auto commands = driver->create_subscription<sensor_msgs::msg::JointState>("/arm/driver/joint_commands", 10,
-    [state_pub, &actual_state, &accepting_commands](const sensor_msgs::msg::JointState & command) {
+  bool saw_combined_command = false;
+  shared_arm_interfaces::msg::ArmJointCommand latest_command;
+  auto commands = driver->create_subscription<shared_arm_interfaces::msg::ArmJointCommand>("/arm/driver/joint_commands", 1,
+    [state_pub, &actual_state, &accepting_commands, &saw_combined_command, &latest_command](const shared_arm_interfaces::msg::ArmJointCommand & command) {
       if (!accepting_commands) return;
-      for (size_t i = 0; i < command.name.size(); ++i) {
-        const auto found = std::find(actual_state.name.begin(), actual_state.name.end(), command.name[i]);
-        if (found != actual_state.name.end()) actual_state.position[static_cast<size_t>(found - actual_state.name.begin())] = command.position[i] + 0.005;
+      latest_command = command;
+      saw_combined_command = saw_combined_command ||
+        (!command.position_joint_names.empty() && !command.velocity_joint_names.empty());
+      for (size_t i = 0; i < command.position_joint_names.size(); ++i) {
+        const auto found = std::find(actual_state.name.begin(), actual_state.name.end(), command.position_joint_names[i]);
+        if (found != actual_state.name.end()) actual_state.position[static_cast<size_t>(found - actual_state.name.begin())] = command.positions[i] + 0.005;
       }
       state_pub->publish(actual_state);
     });
@@ -89,6 +101,21 @@ TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFail
   };
   ASSERT_TRUE(action->wait_for_action_server(2s));
   ASSERT_TRUE(spin_until([&] { return status_pub->get_subscription_count() > 0 && commands->get_publisher_count() > 0; }, 2s));
+
+  std_msgs::msg::String position_mode;
+  position_mode.data = "POSITION";
+  mode_pub->publish(position_mode);
+  ASSERT_TRUE(spin_until([&] { return fma.arm.confirmed == "POSITION"; }, 2s));
+  sensor_msgs::msg::Joy joy;
+  joy.axes.assign(10, 0.0F);
+  joy.axes[6] = 1.0F;
+  joy.buttons.assign(5, 0);
+  joy_pub->publish(joy);
+  ASSERT_TRUE(spin_until([&] {
+    const auto found = std::find(latest_command.velocity_joint_names.begin(), latest_command.velocity_joint_names.end(), "yaw_joint");
+    return found != latest_command.velocity_joint_names.end() &&
+      latest_command.velocities[static_cast<size_t>(found - latest_command.velocity_joint_names.begin())] == 0.5;
+  }, 2s));
 
   Trajectory::Goal goal;
   goal.trajectory.joint_names = {"base_joint", "shoulder_joint", "elbow_joint"};
@@ -118,6 +145,7 @@ TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFail
   ASSERT_TRUE(spin_until([&] { return result.wait_for(0s) == std::future_status::ready; }, 2s));
   EXPECT_EQ(result.get().code, rclcpp_action::ResultCode::SUCCEEDED);
   ASSERT_TRUE(feedback_received);
+  EXPECT_TRUE(saw_combined_command);
   EXPECT_NEAR(final_actual_base - final_desired_base, 0.005, 1e-9);
 
   status.motion_inhibited = true;
@@ -154,6 +182,58 @@ TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFail
   executor.remove_node(client);
   executor.remove_node(driver);
   executor.remove_node(rover_node);
+}
+
+TEST_F(ArmBackendSelection, MockManualPublishesVelocitySetpointsAndStopsOnNeutralInput)
+{
+  using Command = shared_arm_interfaces::msg::ArmJointCommand;
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({rclcpp::Parameter("arm_backend", "mock")});
+  auto node = rover::make_rover_node(options);
+  auto client = std::make_shared<rclcpp::Node>("mock_arm_velocity_contract_test");
+  auto mode = client->create_publisher<std_msgs::msg::String>("/fma/arm/request", 10);
+  auto joy = client->create_publisher<sensor_msgs::msg::Joy>("/arm/control/joy", 10);
+  Command latest;
+  auto commands = client->create_subscription<Command>("/arm/driver/joint_commands", 1,
+    [&](const Command & message) { latest = message; });
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node);
+  executor.add_node(client);
+  const auto spin_until = [&](const auto & predicate, std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+      executor.spin_some();
+      if (predicate()) return true;
+      std::this_thread::sleep_for(5ms);
+    }
+    return predicate();
+  };
+  ASSERT_TRUE(spin_until([&] { return joy->get_subscription_count() > 0 && commands->get_publisher_count() > 0; }, 2s));
+  std_msgs::msg::String request;
+  request.data = "MANUAL";
+  mode->publish(request);
+  ASSERT_TRUE(spin_until([&] { return !latest.velocity_joint_names.empty(); }, 2s));
+
+  sensor_msgs::msg::Joy input;
+  input.axes.assign(10, 0.0F);
+  input.axes[0] = 1.0F;
+  input.buttons.assign(5, 0);
+  joy->publish(input);
+  ASSERT_TRUE(spin_until([&] {
+    const auto found = std::find(latest.velocity_joint_names.begin(), latest.velocity_joint_names.end(), "base_joint");
+    return found != latest.velocity_joint_names.end() &&
+      latest.velocities[static_cast<size_t>(found - latest.velocity_joint_names.begin())] == 0.5;
+  }, 1s));
+
+  input.axes[0] = 0.0F;
+  joy->publish(input);
+  ASSERT_TRUE(spin_until([&] {
+    const auto found = std::find(latest.velocity_joint_names.begin(), latest.velocity_joint_names.end(), "base_joint");
+    return found != latest.velocity_joint_names.end() &&
+      latest.velocities[static_cast<size_t>(found - latest.velocity_joint_names.begin())] == 0.0;
+  }, 1s));
+  executor.remove_node(client);
+  executor.remove_node(node);
 }
 
 TEST_F(ArmBackendSelection, InvalidSelectionFails)

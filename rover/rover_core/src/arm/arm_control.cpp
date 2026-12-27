@@ -9,25 +9,25 @@ void MockArmBackend::on_joy(const sensor_msgs::msg::Joy & message)
     if (!std::isfinite(axis) || axis < 0.0 || axis > 1.0) return;
   }
   if (std::any_of(message.buttons.begin(), message.buttons.end(), [](int32_t value) { return value != 0 && value != 1; })) return;
+  {
+    std::lock_guard<std::mutex> lock(command_mutex_);
+    last_joy_time_ = std::chrono::steady_clock::now();
+  }
   if (arm_mode_ == "MANUAL") {
     const bool gimbal_held = message.buttons.size() > 4 && message.buttons[4] > 0;
-    apply_deltas({{"base_joint", message.axes[0]}, {"shoulder_joint", message.axes[1]},
-      {"elbow_joint", gimbal_held ? 0.0 : message.axes[4]}, {"yaw_joint", message.axes[6]},
-      {"pitch_joint", message.axes[7]}, {"roll_joint", message.axes[9] - message.axes[8]}}, 0.5);
+    apply_velocities({{"base_joint", message.axes[0] * 0.5}, {"shoulder_joint", message.axes[1] * 0.5},
+      {"elbow_joint", gimbal_held ? 0.0 : message.axes[4] * 0.5}, {"yaw_joint", message.axes[6] * 0.5},
+      {"pitch_joint", message.axes[7] * 0.5}, {"roll_joint", (message.axes[9] - message.axes[8]) * 0.5}});
   } else if (arm_mode_ == "POSITION" && !orientation_locked_) {
-    apply_deltas({{"yaw_joint", message.axes[6]}, {"pitch_joint", message.axes[7]},
-      {"roll_joint", message.axes[9] - message.axes[8]}}, 0.5);
+    apply_velocities({{"yaw_joint", message.axes[6] * 0.5}, {"pitch_joint", message.axes[7] * 0.5},
+      {"roll_joint", (message.axes[9] - message.axes[8]) * 0.5}});
+  } else {
+    apply_velocities({{"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
   }
 }
 
-void MockArmBackend::apply_deltas(const std::map<std::string, double> & deltas, double speed)
+void MockArmBackend::apply_velocities(const std::map<std::string, double> & velocities)
 {
-  std::map<std::string, double> targets;
-  {
-    std::lock_guard<std::mutex> lock(joints_mutex_);
-    for (const auto & [name, value] : deltas) if (value != 0.0) targets[name] = positions_.at(name) + value * speed * 0.02;
-    if (targets.empty()) return;
-  }
-  publish_joint_command(targets);
+  publish_joint_command({}, velocities);
 }
 }  // namespace rover

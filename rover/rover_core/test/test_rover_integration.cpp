@@ -21,6 +21,7 @@
 #include <std_srvs/srv/trigger.hpp>
 #include <shared_telemetry_interfaces/msg/fma_state.hpp>
 #include <shared_telemetry_interfaces/msg/ecam_alert_source_snapshot.hpp>
+#include <shared_arm_interfaces/msg/arm_joint_command.hpp>
 #include <trajectory_msgs/msg/joint_trajectory_point.hpp>
 #include <rover_arm_mock_driver/rover_arm_mock_driver.hpp>
 
@@ -48,7 +49,8 @@ protected:
     rover_ = make_rover();
     arm_driver_ = std::make_shared<rover_arm_mock_driver::ArmMockDriver>();
     client_ = std::make_shared<rclcpp::Node>("rover_integration_client");
-    command_publisher_ = client_->create_publisher<sensor_msgs::msg::JointState>("/arm/driver/joint_commands", 10);
+    command_publisher_ = client_->create_publisher<shared_arm_interfaces::msg::ArmJointCommand>(
+      "/arm/driver/joint_commands", 1);
     joy_publisher_ = client_->create_publisher<sensor_msgs::msg::Joy>("/arm/control/joy", 10);
     lock_publisher_ = client_->create_publisher<std_msgs::msg::Bool>("/arm/ik/orientation_lock", 10);
     arm_mode_publisher_ = client_->create_publisher<std_msgs::msg::String>("/fma/arm/request", 10);
@@ -111,7 +113,7 @@ protected:
   rclcpp::executors::SingleThreadedExecutor executor_;
   std::shared_ptr<rclcpp::Node> rover_, client_;
   std::shared_ptr<rover_arm_mock_driver::ArmMockDriver> arm_driver_;
-  rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr command_publisher_;
+  rclcpp::Publisher<shared_arm_interfaces::msg::ArmJointCommand>::SharedPtr command_publisher_;
   rclcpp::Publisher<sensor_msgs::msg::Joy>::SharedPtr joy_publisher_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr lock_publisher_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr arm_mode_publisher_;
@@ -286,9 +288,9 @@ TEST_F(InjectedDriveIntegrationTest, RoutesRequestsAndJoyAndHandlesBackendResult
 TEST_F(RoverIntegrationTest, PublishesHeartbeatJointStateAndFmaAcknowledgement)
 {
   EXPECT_EQ(latest_joints().name, std::vector<std::string>({"base_joint", "shoulder_joint", "elbow_joint", "yaw_joint", "pitch_joint", "roll_joint"}));
-  sensor_msgs::msg::JointState command;
-  command.name = {"base_joint", "shoulder_joint"};
-  command.position = {0.4, 9.0};
+  shared_arm_interfaces::msg::ArmJointCommand command;
+  command.position_joint_names = {"base_joint", "shoulder_joint"};
+  command.positions = {0.4, 9.0};
   command_publisher_->publish(command);
   ASSERT_TRUE(wait_for([this] { return joint(latest_joints(), "base_joint") == 0.4; }, 1s));
   EXPECT_NEAR(joint(latest_joints(), "shoulder_joint"), 3.228859116, 1e-9);

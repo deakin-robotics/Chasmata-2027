@@ -30,7 +30,7 @@ flowchart LR
 
 | Direction | Topic | Type | Purpose |
 | --- | --- | --- | --- |
-| Rover → mock driver | `/arm/driver/joint_commands` | `sensor_msgs/msg/JointState` | Mock driver's per-joint position setpoints. |
+| Rover → mock driver | `/arm/driver/joint_commands` | `shared_arm_interfaces/msg/ArmJointCommand` | Combined per-joint position targets and velocity setpoints. |
 | Rover → real driver | `/arm/direct_drive` | `rover_arm_real_driver/msg/DirectDrive` | Real driver's per-motor manual command. |
 | Rover → real driver | `/arm/control/lease` | `std_msgs/msg/UInt64` | Keeps Rover's real-driver control session active. |
 | Rover → selected driver | `/arm/driver/high_rate_enabled` | `std_msgs/msg/Bool` | Enables or stops the driver's high-rate aggregate GUI telemetry. Rover sets this from active GUI demand leases. |
@@ -53,7 +53,7 @@ messages do not duplicate joint positions or velocities; those come from
 | GUI → Rover and BaseStation | `/arm/ik/orientation_lock` topic | Chooses locked or unlocked positioning behavior. |
 | BaseStation → Rover | `/arm_controller/follow_joint_trajectory` action | Sends the planned trajectory to Rover Control. |
 | Rover → real driver | `/arm_real_controller/follow_joint_trajectory` action | Real backend forwards an accepted trajectory to the real controller. |
-| Rover → mock driver | `/arm/driver/joint_commands` topic | Mock backend converts the trajectory into joint setpoints. |
+| Rover → mock driver | `/arm/driver/joint_commands` topic | Mock backend sends trajectory position targets and manual or unlocked-wrist velocity setpoints. |
 | BaseStation → GUI | `/arm/ik/status` topic | Reports planning and execution progress. |
 
 The mock trajectory backend executes the action within Rover Control and sends

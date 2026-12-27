@@ -28,6 +28,7 @@ find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(shared_telemetry_interfaces REQUIRED)
+find_package(shared_arm_interfaces REQUIRED)
 find_package(rover_drivetrain_interfaces REQUIRED)
 
 # ARM and DRIVE fault interpretation belongs with the subsystem sources.
@@ -53,7 +54,7 @@ target_include_directories(rover_node PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
 ament_target_dependencies(rover_node
-  action_msgs rover_arm_interfaces can_msgs control_msgs controller_manager_msgs rover_arm_real_driver diagnostic_msgs shared_ecam_alerts geometry_msgs nav_msgs rclcpp rclcpp_action rover_drivetrain_interfaces sensor_msgs std_msgs std_srvs shared_telemetry_interfaces)
+  action_msgs rover_arm_interfaces can_msgs control_msgs controller_manager_msgs rover_arm_real_driver diagnostic_msgs shared_ecam_alerts geometry_msgs nav_msgs rclcpp rclcpp_action rover_drivetrain_interfaces sensor_msgs std_msgs std_srvs shared_telemetry_interfaces shared_arm_interfaces)
 
 add_executable(rover src/rover/rover_main.cpp)
 target_link_libraries(rover rover_node)
@@ -86,10 +87,10 @@ if(BUILD_TESTING)
   ament_add_gtest(test_rover_integration test/test_rover_integration.cpp)
   target_link_libraries(test_rover_integration rover_node)
   ament_target_dependencies(test_rover_integration
-    rover_arm_mock_driver control_msgs rclcpp rclcpp_action rover_drivetrain_interfaces sensor_msgs std_msgs std_srvs shared_telemetry_interfaces)
+    rover_arm_mock_driver control_msgs rclcpp rclcpp_action rover_drivetrain_interfaces sensor_msgs std_msgs std_srvs shared_telemetry_interfaces shared_arm_interfaces)
   ament_add_gtest(test_arm_backend test/test_arm_backend.cpp)
   target_link_libraries(test_arm_backend rover_node)
-  ament_target_dependencies(test_arm_backend rover_arm_mock_driver control_msgs rover_arm_real_driver rclcpp rclcpp_action rover_drivetrain_interfaces sensor_msgs std_msgs std_srvs shared_telemetry_interfaces)
+  ament_target_dependencies(test_arm_backend rover_arm_mock_driver control_msgs rover_arm_real_driver rclcpp rclcpp_action rover_drivetrain_interfaces sensor_msgs std_msgs std_srvs shared_telemetry_interfaces shared_arm_interfaces)
   ament_add_gtest(test_position_arm_backend test/test_position_arm_backend.cpp)
   target_link_libraries(test_position_arm_backend rover_node)
   ament_target_dependencies(test_position_arm_backend control_msgs controller_manager_msgs rover_arm_real_driver

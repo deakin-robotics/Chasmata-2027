@@ -16,6 +16,7 @@ RUN apt-get update \
 
 WORKDIR /workspace
 COPY interfaces/shared_telemetry_interfaces /workspace/src/shared_telemetry_interfaces
+COPY interfaces/shared_arm_interfaces /workspace/src/shared_arm_interfaces
 COPY rover/subsystems/control/drivetrain/interfaces /workspace/src/rover_drivetrain_interfaces
 COPY rover/shared/shared_ecam_alerts /workspace/src/shared_ecam_alerts
 COPY rover/subsystems/control/arm/real/driver/rover_ws/src/rover_arm_interfaces /workspace/src/rover_arm_interfaces

@@ -24,6 +24,7 @@
   <depend>std_msgs</depend>
   <depend>std_srvs</depend>
   <depend>shared_telemetry_interfaces</depend>
+  <depend>shared_arm_interfaces</depend>
   <depend>rover_drivetrain_interfaces</depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

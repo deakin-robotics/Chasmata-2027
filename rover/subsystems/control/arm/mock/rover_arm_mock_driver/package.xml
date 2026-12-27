@@ -10,6 +10,7 @@
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
   <depend>shared_telemetry_interfaces</depend>
+  <depend>shared_arm_interfaces</depend>
   <depend>rover_arm_interfaces</depend>
   <depend>shared_ecam_alerts</depend>
   <buildtool_depend>rosidl_default_generators</buildtool_depend>
