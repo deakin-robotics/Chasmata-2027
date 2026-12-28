@@ -3,21 +3,22 @@
 ## Control paths at the time of review
 
 ```text
-Manual GUI: /arm/joy
+Manual GUI: /arm/control/joy
   -> missing production manual-command and mode adapter
   -> /arm/direct_drive
   -> ArmHardwareInterface -> /socketcan_bridge/tx -> SocketCAN -> motor
 
-Position GUI: /arm/target_pose + /arm/orientation_lock
-  -> base-station arm_moveit_bridge -> MoveIt
+Position GUI: /arm/ik/target_pose + /arm/ik/orientation_lock
+  -> base-station basestation_arm_moveit_bridge -> MoveIt
   -> /arm_controller/follow_joint_trajectory
   -> joint_trajectory_controller -> ArmHardwareInterface -> CAN -> motor
 
 Motor feedback: CAN -> /socketcan_bridge/rx -> ArmHardwareInterface
-  -> /arm/joint_states, /motor_stat_1, /motor_stat_2, /arm/control/status
+  -> /arm/telemetry/joint_states, /arm/telemetry/rover, /arm/telemetry/gui,
+     /motor_stat_1, /motor_stat_2, /arm/control/status
 ```
 
-The MoveIt trajectory path exists in code. The mock rover accepts `/arm/joy`
+The MoveIt trajectory path exists in code. The mock rover accepts `/arm/control/joy`
 and `/fma/arm/request`, but those mock consumers do not translate commands into
 real motor commands. The real driver accepts per-joint `DirectDrive` messages
 instead. Its direct mode bypasses planning; it does not bypass the driver's
@@ -34,8 +35,8 @@ These are review findings and proposed work, not additional workbook requirement
 | Before stage 2 | Confirm the real motor enable, disable and fault-reset sequence; expose the needed guarded controls. | `Motor` encodes speed, position, set-home and a broadcast `clr_faults()` frame. The fault-clear helper has no caller in the real stack; no explicit controller enable/disable API is exposed. Activation sends zero speed, not a verified torque-disable sequence. `/arm/set_home` rebases coordinates and is not a fault reset. See E1 and E2. | Verify commands against the actual controller documentation and capture its replies. Provide a deliberate, interlocked enable/disable/reset interface where the protocol requires one; check that reset leaves motion inhibited. Document any equivalent hardware procedure instead of claiming that a zero-speed command disables the controller. |
 | Before stage 2 | Confirm units, scaling, direction, zero reference and controller-side limits. | Speed is encoded as RPM x 100 and position as degrees x 16384 / 360. The driver converts joint radians directly to this encoding; there is no configurable gear ratio, direction sign or encoder offset in that path. Direct speed respects URDF velocity limits, but position CAN commands carry no speed/current cap. All supplied joint velocity limits are 1 rad/s. See E1, E2 and E3. | Confirm whether protocol units refer to motor or joint output. Measure positive/negative motion and encoder readings; configure conversion if needed. Set the plan's conservative speed/current/travel limits in the real controller and test small bounded moves. Base/roll startup angles can be ambiguous without a turn reference; record a valid commissioning reference. |
 | Before motion tests and stage 5 | Add command freshness/deadman supervision and a reachable stop for transport/process failure. | The 250 ms driver timeout checks encoder and motor-status freshness, not the age of operator commands. Direct speed stays latched while CAN feedback continues. `/estop=false` also has no freshness lease. On a broken CAN link the driver can request zero speed but cannot deliver it; process loss prevents software stopping entirely. See E1 and E4. | With feedback still healthy, stop operator input, kill its publisher, lose ROS/radio, stop the driver, and disconnect CAN in separate controlled tests. Verify actual motion stops within the agreed measured budget, not merely that a zero CAN frame was requested. Use a controller-side communications watchdog where supported and the plan's independent power disconnect. The source's 250 ms target is provisional and needs a complete detection/transmission/deceleration budget. |
-| Before stage 4 | Connect manual GUI input, mode handshake and arm/drive interlocks to the real stack. | GUI publishes `/arm/joy` and mode requests; the real arm driver consumes neither. No production adapter was found in the reviewed checkout. GUI-local gating does not enforce rover-side exclusion. The GUI's button-10 clear-fault command also stops at this missing boundary. See E5 and E6. | Implement the agreed mapping into direct commands, neutral/release to zero, source ownership, manual/trajectory handover and mode acknowledgements based on real readiness. Prevent simultaneous drive and arm authority. Test disconnect and cancellation without old targets resuming. |
-| Before stages 4 and 5 | Connect real safety, fault and validity data to GUI/FMA/ECAM. | The driver already publishes `/arm/control/status`; it must be consumed rather than recreated as mock readiness. GUI's telemetry bridge consumes `/arm/joint_states` and `/fma/state`, not raw motor status or `ArmControlStatus`. Raw motor messages lack timestamps and explicit validity fields. The CAN bridge already publishes diagnostics. See E1, E4, E7 and E8. | Translate real arm readiness, faults, stale feedback, CAN diagnostics and protection state into the agreed GUI contracts. Supply real rover availability for GUI publishing gates. Verify unavailable/stale states and stop reasons in ROS and GUI. Publish an inactive status during lifecycle teardown so the transient-local status cannot remain apparently active. An ECAM aggregator already exists; it needs an arm fault source, not another aggregator. |
+| Before stage 4 | Connect manual GUI input, mode handshake and arm/drive interlocks to the real stack. | GUI publishes `/arm/control/joy` and mode requests; the real arm driver consumes neither. No production adapter was found in the reviewed checkout. GUI-local gating does not enforce rover-side exclusion. The GUI's button-10 clear-fault command also stops at this missing boundary. See E5 and E6. | Implement the agreed mapping into direct commands, neutral/release to zero, source ownership, manual/trajectory handover and mode acknowledgements based on real readiness. Prevent simultaneous drive and arm authority. Test disconnect and cancellation without old targets resuming. |
+| Before stages 4 and 5 | Connect real safety, fault and validity data to GUI/FMA/ECAM. | The driver publishes `/arm/control/status`; the selected driver assembles validity-aware aggregates for the GUI and Rover. The continuous joint feedback topic is `/arm/telemetry/joint_states`. See E1, E4, E7 and E8. | Translate real arm readiness, faults, stale feedback, CAN diagnostics and protection state into the agreed GUI contracts. An ECAM singleton already exists; the selected arm driver reports through it. |
 | Before fault recovery tests | Agree the arm fault action and recovery table. | All nonzero status-2 fault bytes inhibit controller motion and clear direct modes. The affected joint gets zero speed; other healthy joints can receive bounded position-hold commands. This is not a confirmed all-joint torque disable or the workbook's severity classification. See E1 and E2. | Specify response per fault, whether other joints hold or stop, when reset is allowed, and how a fresh command re-arms. Exercise each supported fault class and verify GUI indication and physical result. |
 | Before wider trajectory tests | Verify planning limits, collisions and command handover on real feedback. | The six joint names and position/velocity limits match across rover, MoveIt and GUI. All three checked-in URDFs have no collision elements. Direct mode release can resume the controller's current target. See E3, E9 and E10. | Test bounded trajectories, partial goals, cancellation and handover. Add collision geometry/checking before claiming collision avoidance; it is not required to prove a single secured motor's CAN response. Verify that position mode cannot exceed the selected bench velocity/current limits. |
 | Before end-effector extension | Confirm the EE hardware boundary and its own stop/telemetry contract. | A separate node sends ID 0x07 commands and observes `/estop`, but has no feedback subscription, command timeout or controller health verification. The workbook describes I2C at the EE boundary and leaves the camera protocol TBD. See E11. | Confirm whether CAN 0x07 is an upstream PCB that owns downstream I2C, rather than assuming that topology. Define actuator functions and feedback, implement/test EE timeout and stopping, and keep the EE disconnected from the initial arm-motor test unless explicitly included. |
@@ -60,18 +61,18 @@ faults and recovery steps. No readiness entry here is a substitute for that reco
 
 | Ref | Repository evidence | Relevant behaviour |
 | --- | --- | --- |
-| E1 | [Arm hardware interface](../rover_ws/src/dcr_arm_driver/src/arm_hardware_interface.cpp) | Lifecycle, direct commands, trajectory re-arm, soft limits, freshness, E-stop, homing, real status publication. |
-| E2 | [Motor encoding and parsing](../rover_ws/src/dcr_arm_driver/src/motor.cpp) | CAN command bytes and scaling, raw telemetry decoding, unused fault-clear helper. |
-| E3 | [Arm launch](../rover_ws/src/dcr_arm_driver/config/arm_control.launch.py), [controller configuration](../rover_ws/src/dcr_arm_driver/config/arm_controllers.yaml), [rover URDF](../rover_ws/src/dcr_arm_driver/urdf/robot_arm.urdf) | Six-joint default, 50 Hz loop, joint limits and CAN IDs. |
-| E4 | [SocketCAN transport](../rover_ws/src/nobleo_socketcan_bridge/src/socketcan_bridge.cpp), [bridge node and diagnostics](../rover_ws/src/nobleo_socketcan_bridge/src/socketcan_bridge_node.cpp) | Actual Linux CAN interface, bridge parameters, errors and diagnostics. |
+| E1 | [Arm hardware interface](../real/rover_ws/src/chasmata_arm_real_driver/src/arm_hardware_interface.cpp) | Lifecycle, direct commands, trajectory re-arm, soft limits, freshness, E-stop, homing, real status publication. |
+| E2 | [Motor encoding and parsing](../real/rover_ws/src/chasmata_arm_real_driver/src/motor.cpp) | CAN command bytes and scaling, raw telemetry decoding, unused fault-clear helper. |
+| E3 | [Arm launch](../real/rover_ws/src/chasmata_arm_real_driver/config/arm_control.launch.py), [controller configuration](../real/rover_ws/src/chasmata_arm_real_driver/config/arm_controllers.yaml), [rover URDF](../real/rover_ws/src/chasmata_arm_real_driver/urdf/robot_arm.urdf) | Six-joint default, 50 Hz loop, joint limits and CAN IDs. |
+| E4 | [SocketCAN transport](../real/rover_ws/src/nobleo_socketcan_bridge/src/socketcan_bridge.cpp), [bridge node and diagnostics](../real/rover_ws/src/nobleo_socketcan_bridge/src/socketcan_bridge_node.cpp) | Actual Linux CAN interface, bridge parameters, errors and diagnostics. |
 | E5 | [GUI arm command publisher](../../../../gui/src/app/core/control/arm/arm-command-publisher.ts) | Joy transport, neutral command and button-10 fault-clear request. |
 | E6 | [Mock command subscriptions](../../../rover/src/rover/rover_node.cpp), [mock arm behaviour](../../../rover/src/arm/arm_control.cpp), [mock mode handling](../../../rover/src/rover/fma_control.cpp) | Existing simulated Joy and mode consumers; not a production hardware adapter. |
-| E7 | [ArmControlStatus message](../../../../interfaces/telemetry_interfaces/msg/ArmControlStatus.msg), [GUI telemetry bridge](../../../../gui/src/app/core/ros/ros-telemetry-bridge.ts), [GUI heartbeat monitor](../../../../gui/src/app/core/ros/ros-heartbeat-monitor.ts) | Readiness fields, GUI state subscriptions and availability gating. |
-| E8 | [Telemetry requirements](../../../../gui/docs/telemetry-requirements.md), [ECAM aggregator](../../../shared/ecam_alerts/src/aggregator.cpp) | Required validity, rates, FMA/alert semantics and existing alert aggregation. |
-| E9 | [MoveIt bridge](../../../../basestation/arm_moveit_bridge/src/arm_moveit_bridge.cpp), [MoveIt documentation](../../../../basestation/docs/arm-moveit.md) | Pose planning, orientation lock, action execution/cancellation and status. |
-| E10 | [MoveIt URDF](../../../../basestation/arm_moveit_config/config/arm.urdf), [GUI URDF](../../../../gui/public/assets/kinematics/arm.urdf), [configuration tests](../../../../basestation/test/test_arm_configuration.py) | Joint/limit compatibility and present geometry boundary. |
-| E11 | [EE driver](../rover_ws/src/dcr_ee_driver/src/ee_driver_node.cpp), [EE parameters](../rover_ws/src/dcr_ee_driver/config/ee_params.yaml) | Separate CAN ID 0x07 command node, E-stop and shutdown stop. |
-| E12 | [Driver tests](../rover_ws/src/dcr_arm_driver/test/test_direct_drive.cpp), [build definition](../rover_ws/src/dcr_arm_driver/CMakeLists.txt) | Existing synthetic-feedback tests for persistence, invalid inputs, limits, stale feedback, E-stop and reactivation. |
+| E7 | [ArmControlStatus message](../../../../interfaces/shared_telemetry_interfaces/msg/ArmControlStatus.msg), [GUI telemetry bridge](../../../../gui/src/app/core/ros/ros-telemetry-bridge.ts), [GUI heartbeat monitor](../../../../gui/src/app/core/ros/ros-heartbeat-monitor.ts) | Readiness fields, GUI state subscriptions and availability gating. |
+| E8 | [Telemetry requirements](../../../../gui/docs/telemetry-requirements.md), [ECAM aggregator](../../../shared/shared_ecam_alerts/src/aggregator.cpp) | Required validity, rates, FMA/alert semantics and existing alert aggregation. |
+| E9 | [MoveIt bridge](../../../../basestation/basestation_arm_moveit_bridge/src/basestation_arm_moveit_bridge.cpp), [MoveIt documentation](../../../../basestation/docs/arm-moveit.md) | Pose planning, orientation lock, action execution/cancellation and status. |
+| E10 | [MoveIt URDF](../../../../basestation/basestation_arm_moveit_config/config/arm.urdf), [GUI URDF](../../../../gui/public/assets/kinematics/arm.urdf), [configuration tests](../../../../basestation/test/test_arm_configuration.py) | Joint/limit compatibility and present geometry boundary. |
+| E11 | [EE driver](../real/rover_ws/src/rover_end_effector_driver/src/ee_driver_node.cpp), [EE parameters](../real/rover_ws/src/rover_end_effector_driver/config/ee_params.yaml) | Separate CAN ID 0x07 command node, E-stop and shutdown stop. |
+| E12 | [Driver tests](../real/rover_ws/src/chasmata_arm_real_driver/test/test_direct_drive.cpp), [build definition](../real/rover_ws/src/chasmata_arm_real_driver/CMakeLists.txt) | Existing synthetic-feedback tests for persistence, invalid inputs, limits, stale feedback, E-stop and reactivation. |
 
 ## Verification performed for this review
 
@@ -446,7 +447,7 @@ E5/E7 provide GUI command/state integration points. Layout evidence is not a phy
 | Objective | Prevent conflicting control commands and support safe mode switching. |
 | Verification method | Unit tests; disconnected-actuator bench test |
 | Source evidence | core/control/ |
-| Dependencies | Approved /joy and /arm/joy mappings; rover safe-stop behaviour |
+| Dependencies | Approved /joy and /arm/control/joy mappings; rover safe-stop behaviour |
 
 **Review assessment:** Partial; production mode routing gap. **Plan stage:** 4, 5.
 

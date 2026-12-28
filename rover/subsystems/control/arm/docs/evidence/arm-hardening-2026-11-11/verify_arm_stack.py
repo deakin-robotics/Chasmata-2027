@@ -6,10 +6,10 @@ from rclpy.node import Node
 from rclpy.action import ActionClient
 from rclpy.qos import qos_profile_sensor_data
 from can_msgs.msg import Frame
-from arm_interfaces.msg import MotorStat1, MotorStat2
+from rover_arm_interfaces.msg import MotorStat1, MotorStat2
 from sensor_msgs.msg import JointState
-from telemetry_interfaces.msg import ArmControlStatus
-from dcr_arm_driver.msg import DirectDrive
+from shared_telemetry_interfaces.msg import ArmControlStatus
+from chasmata_arm_real_driver.msg import DirectDrive
 from std_msgs.msg import Bool
 from control_msgs.action import FollowJointTrajectory
 from trajectory_msgs.msg import JointTrajectoryPoint
@@ -56,7 +56,7 @@ def st(m):
     global state
     state=m; status_history.append((time.monotonic(),m.feedback_fresh,m.motor_status_safe,m.reason))
 def rx(m):rx_times[(m.id,int(m.data[0]))].append(time.monotonic())
-subs=[n.create_subscription(MotorStat1,'/motor_stat_1',s1,100),n.create_subscription(MotorStat2,'/motor_stat_2',s2,100),n.create_subscription(JointState,'/arm/joint_states',js,qos_profile_sensor_data),n.create_subscription(ArmControlStatus,'/arm/control/status',st,10),n.create_subscription(Frame,'/socketcan_bridge/tx',lambda m:tx.append((time.monotonic(),m)),1000),n.create_subscription(Frame,'/socketcan_bridge/rx',rx,1000)]
+subs=[n.create_subscription(MotorStat1,'/motor_stat_1',s1,100),n.create_subscription(MotorStat2,'/motor_stat_2',s2,100),n.create_subscription(JointState,'/arm/telemetry/joint_states',js,qos_profile_sensor_data),n.create_subscription(ArmControlStatus,'/arm/control/status',st,10),n.create_subscription(Frame,'/socketcan_bridge/tx',lambda m:tx.append((time.monotonic(),m)),1000),n.create_subscription(Frame,'/socketcan_bridge/rx',rx,1000)]
 estop=n.create_publisher(Bool,'/estop',10); direct=n.create_publisher(DirectDrive,'/arm/direct_drive',10)
 def spin(sec):
     end=time.monotonic()+sec
@@ -98,9 +98,9 @@ try:
     bridge=start('bridge',['python3','/source/microcontroller/mock_hardware/usb_mock_bridge.py','--ros-args','-p','port:=/dev/ttyUSB0'])
     assert wait(lambda:'Set drivetrain serial_device' in (OUT/'bridge.log').read_text())
     # Enable only this simulator-specific copy. The checked-in URDF stays gated.
-    src=Path('/source/rover/subsystems/control/arm/rover_ws/src/dcr_arm_driver/urdf/robot_arm.urdf').read_text()
+    src=Path('/source/rover/subsystems/control/arm/real/rover_ws/src/chasmata_arm_real_driver/urdf/robot_arm.urdf').read_text()
     (OUT/'mock.urdf').write_text(src.replace('<param name="motion_enabled">false','<param name="motion_enabled">true'))
-    arm=start('arm',['ros2','launch','dcr_arm_driver','arm_control.launch.py',f'urdf:={OUT}/mock.urdf'])
+    arm=start('arm',['ros2','launch','chasmata_arm_real_driver','arm_control.launch.py',f'urdf:={OUT}/mock.urdf'])
     assert wait(lambda:len(joint)==6 and healthy(),20),'No healthy feedback'
     assert action.wait_for_server(timeout_sec=15)
     spin(1)

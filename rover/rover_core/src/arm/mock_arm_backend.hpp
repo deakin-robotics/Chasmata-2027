@@ -1,0 +1,76 @@
+#pragma once
+
+#include "../rover/rover_node_impl.hpp"
+#include "rover/arm_backend.hpp"
+#include <std_srvs/srv/trigger.hpp>
+#include <std_msgs/msg/u_int8.hpp>
+#include <shared_arm_interfaces/msg/arm_joint_command.hpp>
+#include <shared_telemetry_interfaces/msg/arm_control_status.hpp>
+
+namespace rover
+{
+using FollowJointTrajectory = control_msgs::action::FollowJointTrajectory;
+using GoalHandleTrajectory = rclcpp_action::ServerGoalHandle<FollowJointTrajectory>;
+inline constexpr std::array<const char *, 6> kJointNames{
+  "base_joint", "shoulder_joint", "elbow_joint", "yaw_joint", "pitch_joint", "roll_joint"};
+inline const std::set<std::string> kProximal{"base_joint", "shoulder_joint", "elbow_joint"};
+inline const std::set<std::string> kAllJoints(kJointNames.begin(), kJointNames.end());
+inline const std::map<std::string, std::pair<double, double>> kJointLimits{
+  {"base_joint", {-3.228859116, 3.228859116}}, {"shoulder_joint", {-0.087266463, 3.228859116}},
+  {"elbow_joint", {-0.087266463, 4.799655442}}, {"yaw_joint", {-1.658062789, 3.228859116}},
+  {"pitch_joint", {-0.087266463, 3.752457891}}, {"roll_joint", {-3.228859116, 3.228859116}}};
+
+class MockArmBackend final : public ArmBackend
+{
+public:
+  MockArmBackend(rclcpp::Node & node, double delay_seconds);
+  ~MockArmBackend() override;
+  void request_mode(const std::string & mode) override;
+  void cancel_mode_request() override;
+  std::optional<bool> take_mode_result() override;
+  void tick() override { publish_orientation(); }
+  void on_joy(const sensor_msgs::msg::Joy & message) override;
+private:
+  void on_joint_state(const sensor_msgs::msg::JointState & message);
+  void on_control_status(const shared_telemetry_interfaces::msg::ArmControlStatus & status);
+  void apply_velocities(const std::map<std::string, double> & velocities);
+  rclcpp_action::GoalResponse handle_goal(const rclcpp_action::GoalUUID &, std::shared_ptr<const FollowJointTrajectory::Goal> goal);
+  rclcpp_action::CancelResponse handle_cancel(const std::shared_ptr<GoalHandleTrajectory>);
+  void handle_accepted(const std::shared_ptr<GoalHandleTrajectory> goal_handle);
+  void abort(const std::shared_ptr<GoalHandleTrajectory> & goal_handle, int32_t code, const std::string & message);
+  void execute_trajectory(const std::shared_ptr<GoalHandleTrajectory> & goal_handle);
+  void publish_joint_command(const std::map<std::string, double> & positions,
+    const std::map<std::string, double> & velocities = {});
+  void publish_orientation();
+  std::mutex joints_mutex_;
+  std::map<std::string, double> positions_;
+  std::map<std::string, double> velocities_;
+  std::map<std::string, double> accelerations_;
+  bool acceleration_available_{false};
+  bool previous_velocity_available_{false};
+  uint64_t joint_state_revision_{0};
+  std::chrono::steady_clock::time_point joint_state_time_{};
+  std::mutex status_mutex_;
+  shared_telemetry_interfaces::msg::ArmControlStatus control_status_;
+  std::chrono::steady_clock::time_point status_time_{};
+  std::mutex command_mutex_;
+  std::map<std::string, double> position_commands_, velocity_commands_;
+  std::chrono::steady_clock::time_point last_joy_time_{};
+  std::mutex trajectory_mutex_;
+  struct TrajectoryWorker { std::thread thread; std::shared_ptr<std::atomic<bool>> finished; };
+  std::vector<TrajectoryWorker> trajectory_workers_;
+  std::atomic<bool> stopping_{false};
+  rclcpp::Node & node_;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr rearm_service_;
+  std::chrono::steady_clock::duration delay_;
+  std::optional<std::chrono::steady_clock::time_point> due_;
+  std::string requested_mode_, arm_mode_;
+  std::atomic<bool> orientation_locked_{false};
+  rclcpp::Publisher<shared_arm_interfaces::msg::ArmJointCommand>::SharedPtr joint_command_publisher_;
+  rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_state_subscription_;
+  rclcpp::Subscription<shared_telemetry_interfaces::msg::ArmControlStatus>::SharedPtr status_subscription_;
+  rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr orientation_publisher_;
+  std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions_;
+  rclcpp_action::Server<FollowJointTrajectory>::SharedPtr trajectory_server_;
+};
+}  // namespace rover

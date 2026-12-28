@@ -9,39 +9,39 @@ actual joint feedback.
 
 | Package | Role |
 | --- | --- |
-| `arm_moveit_config` | Robot description, joint limits, controller configuration, planning configuration, and launch file. |
-| `arm_moveit_bridge` | Connects GUI requests, MoveIt planning, rover trajectory execution, and status events. |
-| `arm_moveit_demo` | Developer command-line program for manually planning and optionally executing a test movement. |
+| `basestation_arm_moveit_config` | Robot description, joint limits, controller configuration, planning configuration, and launch file. |
+| `basestation_arm_moveit_bridge` | Connects GUI requests, MoveIt planning, rover trajectory execution, and status events. |
+| `basestation_arm_moveit_demo` | Developer command-line program for manually planning and optionally executing a test movement. |
 
 ## Position/IK flow
 
 ```text
 GUI target pose
-  -> /arm/target_pose
-  -> arm_moveit_bridge
+  -> /arm/ik/target_pose
+  -> basestation_arm_moveit_bridge
   -> MoveIt planning and time parameterization
   -> /arm_controller/follow_joint_trajectory
   -> Rover Control ownership gate
   -> /arm_real_controller/follow_joint_trajectory
   -> rover controller
-  -> /arm/joint_states
+  -> /arm/telemetry/joint_states
   -> GUI model viewer
 ```
 
-`/arm/target_pose` uses `base_link` coordinates. Its position targets
+`/arm/ik/target_pose` uses `base_link` coordinates. Its position targets
 `j4_pivot_link` and its orientation is the requested `ee_link` orientation.
 MoveIt, not the browser FK model, is the Position mode solver. The browser
 model is display-only.
 
 ### Orientation modes
 
-- **UNLOCKED** (`/arm/orientation_lock = false`): MoveIt plans the
+- **UNLOCKED** (`/arm/ik/orientation_lock = false`): MoveIt plans the
   `position_arm` group (J1-J3) for the pivot position. J4-J6 stay under
-  `/arm/joy` control.
-- **LOCKED** (`/arm/orientation_lock = true`): MoveIt plans the full `arm`
+  `/arm/control/joy` control.
+- **LOCKED** (`/arm/ik/orientation_lock = true`): MoveIt plans the full `arm`
   group (J1-J6) while constraining `ee_link` to the requested orientation.
 
-Rover Control publishes `/arm/position/ownership` (0 unavailable or handoff,
+Rover Control publishes `/arm/ik/position_mode` (0 unavailable or handoff,
 1 unlocked, 2 locked). The bridge waits for a fresh matching ownership before
 planning and before sending a trajectory, so it does not submit a new goal
 while the rover is still transferring the wrist joints.
@@ -65,7 +65,7 @@ Leave the base-station stack running, then use another terminal:
 docker compose exec moveit2 bash -lc \
   'source /opt/ros/jazzy/setup.bash && \
    source /workspace/install/setup.bash && \
-   ros2 run arm_moveit_demo plan_and_execute'
+   ros2 run basestation_arm_moveit_demo plan_and_execute'
 ```
 
 Plan only, without sending a trajectory to the rover:
@@ -74,7 +74,7 @@ Plan only, without sending a trajectory to the rover:
 docker compose exec moveit2 bash -lc \
   'source /opt/ros/jazzy/setup.bash && \
    source /workspace/install/setup.bash && \
-   ros2 run arm_moveit_demo plan_and_execute --ros-args -p execute:=false'
+   ros2 run basestation_arm_moveit_demo plan_and_execute --ros-args -p execute:=false'
 ```
 
 | Parameter | Meaning | Default |
@@ -86,8 +86,8 @@ docker compose exec moveit2 bash -lc \
 
 ## Status events
 
-The bridge publishes `telemetry_interfaces/msg/ArmMoveItStatus` messages on
-`/arm/moveit/status`:
+The bridge publishes `shared_telemetry_interfaces/msg/ArmMoveItStatus` messages on
+`/arm/ik/status`:
 
 ```yaml
 request_id: 1

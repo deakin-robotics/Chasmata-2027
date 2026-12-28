@@ -11,7 +11,7 @@ FRAMES = ("base_link", "j4_pivot_link", "ee_link")
 class ArmConfigurationTests(unittest.TestCase):
     # The GUI and MoveIt models expose the same controlled joints, limits and frames.
     def test_models_match(self):
-        paths = (ROOT / "gui/public/assets/kinematics/arm.urdf", ROOT / "basestation/arm_moveit_config/config/arm.urdf")
+        paths = (ROOT / "gui/public/assets/kinematics/arm.urdf", ROOT / "basestation/basestation_arm_moveit_config/config/arm.urdf")
         models = [ET.parse(path).getroot() for path in paths]
         joints = []
         for model in models:
@@ -26,7 +26,7 @@ class ArmConfigurationTests(unittest.TestCase):
 
     # MoveIt groups use the proximal pivot and full end-effector chains.
     def test_moveit_groups(self):
-        root = ET.parse(ROOT / "basestation/arm_moveit_config/config/arm.srdf").getroot()
+        root = ET.parse(ROOT / "basestation/basestation_arm_moveit_config/config/arm.srdf").getroot()
         groups = {group.attrib["name"]: group.find("chain").attrib for group in root.findall("group") if group.find("chain") is not None}
         self.assertEqual(groups["position_arm"], {"base_link": "base_link", "tip_link": "j4_pivot_link"})
         self.assertEqual(groups["arm"], {"base_link": "base_link", "tip_link": "ee_link"})

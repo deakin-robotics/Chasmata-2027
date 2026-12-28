@@ -1,0 +1,369 @@
+#include "mock_arm_backend.hpp"
+
+namespace rover
+{
+namespace
+{
+double seconds(const builtin_interfaces::msg::Duration & duration)
+{
+  return static_cast<double>(duration.sec) + static_cast<double>(duration.nanosec) / 1e9;
+}
+
+double effective_tolerance(
+  const std::vector<control_msgs::msg::JointTolerance> & tolerances,
+  const std::string & joint, double control_msgs::msg::JointTolerance::* field, double fallback)
+{
+  const auto found = std::find_if(tolerances.begin(), tolerances.end(),
+    [&joint](const auto & tolerance) { return tolerance.name == joint; });
+  if (found == tolerances.end() || (*found).*field == 0.0) return fallback;
+  const double requested = (*found).*field;
+  if (!std::isfinite(requested) || (requested < 0.0 && requested != -1.0)) {
+    throw std::invalid_argument("Joint tolerance must be finite and at least -1.");
+  }
+  return requested;
+}
+
+template<typename T>
+bool has_duplicate_names(const T & entries)
+{
+  std::set<std::string> names;
+  return std::any_of(entries.begin(), entries.end(),
+    [&names](const auto & entry) { return !names.insert(entry.name).second; });
+}
+}  // namespace
+
+rclcpp_action::GoalResponse MockArmBackend::handle_goal(
+  const rclcpp_action::GoalUUID &, std::shared_ptr<const FollowJointTrajectory::Goal> goal)
+{
+  return goal->trajectory.joint_names.empty() || goal->trajectory.points.empty() ?
+    rclcpp_action::GoalResponse::REJECT : rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+}
+
+rclcpp_action::CancelResponse MockArmBackend::handle_cancel(const std::shared_ptr<GoalHandleTrajectory>)
+{
+  return rclcpp_action::CancelResponse::ACCEPT;
+}
+
+void MockArmBackend::handle_accepted(const std::shared_ptr<GoalHandleTrajectory> goal_handle)
+{
+  for (auto it = trajectory_workers_.begin(); it != trajectory_workers_.end();) {
+    if (it->finished->load()) {
+      it->thread.join();
+      it = trajectory_workers_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  auto finished = std::make_shared<std::atomic<bool>>(false);
+  trajectory_workers_.push_back({std::thread([this, goal_handle, finished]() {
+    try {
+      execute_trajectory(goal_handle);
+    } catch (const std::exception & error) {
+      if (rclcpp::ok(node_.get_node_base_interface()->get_context()) && !stopping_) {
+        RCLCPP_ERROR(node_.get_logger(), "Trajectory execution failed: %s", error.what());
+        abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL, error.what());
+      }
+    }
+    finished->store(true);
+  }), finished});
+}
+
+MockArmBackend::~MockArmBackend()
+{
+  stopping_ = true;
+  for (auto & worker : trajectory_workers_) {
+    if (worker.thread.joinable()) worker.thread.join();
+  }
+}
+
+void MockArmBackend::abort(
+  const std::shared_ptr<GoalHandleTrajectory> & goal_handle, int32_t code, const std::string & message)
+{
+  if (!goal_handle->is_active()) return;
+  auto result = std::make_shared<FollowJointTrajectory::Result>();
+  result->error_code = code;
+  result->error_string = message;
+  goal_handle->abort(result);
+}
+
+void MockArmBackend::execute_trajectory(const std::shared_ptr<GoalHandleTrajectory> & goal_handle)
+{
+  std::lock_guard<std::mutex> execution_lock(trajectory_mutex_);
+  if (stopping_ || !rclcpp::ok(node_.get_node_base_interface()->get_context())) return;
+  const auto goal = goal_handle->get_goal();
+  const auto & trajectory = goal->trajectory;
+  const auto & names = trajectory.joint_names;
+  const std::set<std::string> name_set(names.begin(), names.end());
+  const bool partial = std::all_of(name_set.begin(), name_set.end(),
+    [](const std::string & name) { return kProximal.count(name) > 0; });
+  const bool full = name_set == kAllJoints;
+  if (name_set.size() != names.size() || !(partial || full) || (orientation_locked_ && !full)) {
+    abort(goal_handle, FollowJointTrajectory::Result::INVALID_JOINTS,
+      "The trajectory must contain J1-J3 when orientation is unlocked or all six joints when orientation is locked.");
+    return;
+  }
+  if (has_duplicate_names(goal->path_tolerance) || has_duplicate_names(goal->goal_tolerance)) {
+    abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL, "Trajectory tolerances contain duplicate joint names.");
+    return;
+  }
+
+  double previous_time = 0.0;
+  for (const auto & point : trajectory.points) {
+    const auto point_time = seconds(point.time_from_start);
+    if (!std::isfinite(point_time) || point_time < previous_time || point.positions.size() != names.size()) {
+      abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL,
+        "The trajectory points have invalid timing or positions.");
+      return;
+    }
+    if ((!point.velocities.empty() && point.velocities.size() != names.size()) ||
+      (!point.accelerations.empty() && point.accelerations.size() != names.size()))
+    {
+      abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL,
+        "Optional trajectory velocity and acceleration arrays must match joint_names.");
+      return;
+    }
+    if (std::any_of(point.velocities.begin(), point.velocities.end(), [](double value) { return !std::isfinite(value); }) ||
+      std::any_of(point.accelerations.begin(), point.accelerations.end(), [](double value) { return !std::isfinite(value); }))
+    {
+      abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL,
+        "Optional trajectory velocity and acceleration values must be finite.");
+      return;
+    }
+    for (size_t index = 0; index < names.size(); ++index) {
+      const auto limit = kJointLimits.at(names[index]);
+      if (!std::isfinite(point.positions[index]) || point.positions[index] < limit.first || point.positions[index] > limit.second) {
+        abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL, "Trajectory exceeds a joint limit.");
+        return;
+      }
+    }
+    previous_time = point_time;
+  }
+  if (previous_time <= 0.0) {
+    abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL, "The trajectory must have a positive duration.");
+    return;
+  }
+  double goal_time = seconds(goal->goal_time_tolerance);
+  if (!std::isfinite(goal_time) || goal_time < 0.0) {
+    abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL, "goal_time_tolerance must be non-negative.");
+    return;
+  }
+  if (goal_time == 0.0) goal_time = 1.0;
+
+  const auto initial_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  auto check_driver = [this](std::string & reason) {
+    const auto now = std::chrono::steady_clock::now();
+    {
+      std::lock_guard<std::mutex> lock(status_mutex_);
+      if (status_time_ == std::chrono::steady_clock::time_point{}) return false;
+      if (now - status_time_ > std::chrono::milliseconds(500)) {
+        reason = "Arm driver status became stale.";
+        return false;
+      }
+      if (control_status_.motion_inhibited || !control_status_.hardware_active ||
+        !control_status_.estop_clear || !control_status_.motor_status_safe || !control_status_.feedback_fresh)
+      {
+        reason = control_status_.reason.empty() ? "Arm driver reports motion inhibited or unsafe feedback." : control_status_.reason;
+        return false;
+      }
+    }
+    std::lock_guard<std::mutex> lock(joints_mutex_);
+    if (joint_state_time_ == std::chrono::steady_clock::time_point{}) return false;
+    if (now - joint_state_time_ > std::chrono::milliseconds(500)) {
+      reason = "Arm joint feedback became stale.";
+      return false;
+    }
+    return true;
+  };
+  auto driver_status_failed = [this]() {
+    std::lock_guard<std::mutex> lock(status_mutex_);
+    return status_time_ != std::chrono::steady_clock::time_point{} &&
+      (std::chrono::steady_clock::now() - status_time_ > std::chrono::milliseconds(500) ||
+      control_status_.motion_inhibited || !control_status_.hardware_active ||
+      !control_status_.estop_clear || !control_status_.motor_status_safe || !control_status_.feedback_fresh);
+  };
+
+  std::string driver_error;
+  while (!check_driver(driver_error)) {
+    if (goal_handle->is_canceling()) {
+      auto result = std::make_shared<FollowJointTrajectory::Result>();
+      goal_handle->canceled(result);
+      return;
+    }
+    if (driver_status_failed() || std::chrono::steady_clock::now() >= initial_deadline) {
+      abort(goal_handle, FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED,
+        driver_error.empty() ? "No fresh arm driver status and joint feedback arrived." : driver_error);
+      return;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+
+  std::map<std::string, double> previous_positions;
+  uint64_t checked_revision;
+  {
+    std::lock_guard<std::mutex> lock(joints_mutex_);
+    previous_positions = positions_;
+    checked_revision = joint_state_revision_;
+  }
+  const auto started = std::chrono::steady_clock::now();
+  std::vector<double> previous;
+  for (const auto & name : names) previous.push_back(previous_positions.at(name));
+  double previous_point = 0.0;
+  auto next_command_time = started;
+  const auto command_period = std::chrono::milliseconds(20);
+  auto final_command_time = started;
+  for (const auto & point : trajectory.points) {
+    const auto target_time = seconds(point.time_from_start);
+    const auto segment = target_time - previous_point;
+    while (true) {
+      if (stopping_ || !rclcpp::ok(node_.get_node_base_interface()->get_context())) return;
+      if (goal_handle->is_canceling()) {
+        auto result = std::make_shared<FollowJointTrajectory::Result>();
+        result->error_code = FollowJointTrajectory::Result::INVALID_GOAL;
+        result->error_string = "The trajectory was cancelled during execution.";
+        goal_handle->canceled(result);
+        return;
+      }
+      std::string reason;
+      if (!check_driver(reason)) {
+        abort(goal_handle, FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED,
+          reason.empty() ? "Arm driver status or feedback is unavailable." : reason);
+        return;
+      }
+      auto now = std::chrono::steady_clock::now();
+      const auto segment_deadline = started + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+        std::chrono::duration<double>(target_time));
+      if (now >= next_command_time || now >= segment_deadline) {
+        const double elapsed = std::chrono::duration<double>(now - started).count();
+        const double sample_time = std::clamp(elapsed, previous_point, target_time);
+        const double fraction = segment <= 0.0 ? 1.0 : (sample_time - previous_point) / segment;
+        std::map<std::string, double> desired_positions;
+        for (size_t index = 0; index < names.size(); ++index) {
+          desired_positions[names[index]] = previous[index] + (point.positions[index] - previous[index]) * fraction;
+        }
+        publish_joint_command(desired_positions);
+        if (&point == &trajectory.points.back() && sample_time >= target_time) {
+          final_command_time = std::chrono::steady_clock::now();
+        }
+        if (sample_time >= target_time) break;
+        next_command_time += command_period;
+        if (next_command_time <= now) next_command_time = now + command_period;
+      }
+
+      std::map<std::string, double> actual_positions, actual_velocities, actual_accelerations;
+      bool acceleration_available = false;
+      std::chrono::steady_clock::time_point feedback_time;
+      uint64_t feedback_revision = checked_revision;
+      {
+        std::lock_guard<std::mutex> lock(joints_mutex_);
+        if (joint_state_revision_ > checked_revision) {
+          actual_positions = positions_;
+          actual_velocities = velocities_;
+          actual_accelerations = accelerations_;
+          acceleration_available = acceleration_available_;
+          feedback_time = joint_state_time_;
+          feedback_revision = joint_state_revision_;
+        }
+      }
+      if (feedback_revision > checked_revision) {
+        checked_revision = feedback_revision;
+        const double feedback_elapsed = std::chrono::duration<double>(feedback_time - started).count();
+        const double feedback_sample_time = std::clamp(feedback_elapsed, previous_point, target_time);
+        const double feedback_fraction = segment <= 0.0 ? 1.0 : (feedback_sample_time - previous_point) / segment;
+        std::map<std::string, double> desired_positions, desired_velocities;
+        for (size_t index = 0; index < names.size(); ++index) {
+          desired_positions[names[index]] = previous[index] + (point.positions[index] - previous[index]) * feedback_fraction;
+          desired_velocities[names[index]] = segment <= 0.0 ? 0.0 : (point.positions[index] - previous[index]) / segment;
+        }
+
+        auto feedback = std::make_shared<FollowJointTrajectory::Feedback>();
+        feedback->joint_names = names;
+        bool path_violation = false;
+        for (const auto & name : names) {
+          const double position_limit = effective_tolerance(
+            goal->path_tolerance, name, &control_msgs::msg::JointTolerance::position, 0.15);
+          const double velocity_limit = effective_tolerance(
+            goal->path_tolerance, name, &control_msgs::msg::JointTolerance::velocity, -1.0);
+          const double acceleration_limit = effective_tolerance(
+            goal->path_tolerance, name, &control_msgs::msg::JointTolerance::acceleration, -1.0);
+          const double actual = actual_positions.at(name);
+          const double actual_velocity = actual_velocities.at(name);
+          const auto index = static_cast<size_t>(std::find(names.begin(), names.end(), name) - names.begin());
+          const double desired_acceleration = point.accelerations.empty() ? 0.0 : point.accelerations[index];
+          feedback->desired.positions.push_back(desired_positions.at(name));
+          feedback->desired.velocities.push_back(desired_velocities.at(name));
+          feedback->actual.positions.push_back(actual);
+          feedback->actual.velocities.push_back(actual_velocity);
+          if ((position_limit >= 0.0 && std::abs(actual - desired_positions.at(name)) > position_limit) ||
+            (velocity_limit >= 0.0 && std::abs(actual_velocity - desired_velocities.at(name)) > velocity_limit) ||
+            (acceleration_limit >= 0.0 && acceleration_available &&
+            std::abs(actual_accelerations.at(name) - desired_acceleration) > acceleration_limit)) path_violation = true;
+        }
+        if (path_violation) {
+          abort(goal_handle, FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED,
+            "Driver-reported joint position exceeded the trajectory path tolerance.");
+          return;
+        }
+        goal_handle->publish_feedback(feedback);
+      }
+
+      now = std::chrono::steady_clock::now();
+      if (now < segment_deadline) {
+        std::this_thread::sleep_until(std::min(next_command_time, segment_deadline));
+      }
+    }
+    previous_point = target_time;
+    previous.assign(point.positions.begin(), point.positions.end());
+  }
+
+  const auto goal_deadline = started + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+    std::chrono::duration<double>(previous_time + goal_time));
+  while (std::chrono::steady_clock::now() <= goal_deadline) {
+    if (stopping_ || !rclcpp::ok(node_.get_node_base_interface()->get_context())) return;
+    if (goal_handle->is_canceling()) {
+      auto result = std::make_shared<FollowJointTrajectory::Result>();
+      result->error_code = FollowJointTrajectory::Result::INVALID_GOAL;
+      result->error_string = "The trajectory was cancelled during final goal verification.";
+      goal_handle->canceled(result);
+      return;
+    }
+    std::string reason;
+    if (!check_driver(reason)) {
+      abort(goal_handle, FollowJointTrajectory::Result::GOAL_TOLERANCE_VIOLATED,
+        reason.empty() ? "Arm driver status or feedback is unavailable at trajectory completion." : reason);
+      return;
+    }
+    bool goal_reached = true;
+    {
+      std::lock_guard<std::mutex> lock(joints_mutex_);
+      if (joint_state_time_ < final_command_time) goal_reached = false;
+      const auto & final_point = trajectory.points.back();
+      for (size_t index = 0; index < names.size(); ++index) {
+        const double position_limit = effective_tolerance(
+          goal->goal_tolerance, names[index], &control_msgs::msg::JointTolerance::position, 0.02);
+        const double velocity_limit = effective_tolerance(
+          goal->goal_tolerance, names[index], &control_msgs::msg::JointTolerance::velocity, 0.05);
+        const double acceleration_limit = effective_tolerance(
+          goal->goal_tolerance, names[index], &control_msgs::msg::JointTolerance::acceleration, -1.0);
+        const double desired_velocity = final_point.velocities.empty() ? 0.0 : final_point.velocities[index];
+        const double desired_acceleration = final_point.accelerations.empty() ? 0.0 : final_point.accelerations[index];
+        if ((position_limit >= 0.0 && std::abs(positions_.at(names[index]) - final_point.positions[index]) > position_limit) ||
+          (velocity_limit >= 0.0 && std::abs(velocities_.at(names[index]) - desired_velocity) > velocity_limit) ||
+          (acceleration_limit >= 0.0 && (!acceleration_available_ ||
+          std::abs(accelerations_.at(names[index]) - desired_acceleration) > acceleration_limit))) {
+          goal_reached = false;
+          break;
+        }
+      }
+    }
+    if (goal_reached) {
+      auto result = std::make_shared<FollowJointTrajectory::Result>();
+      result->error_code = FollowJointTrajectory::Result::SUCCESSFUL;
+      goal_handle->succeed(result);
+      return;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  abort(goal_handle, FollowJointTrajectory::Result::GOAL_TOLERANCE_VIOLATED,
+    "Driver-reported joint positions did not reach the goal tolerance before the goal-time limit.");
+}
+}  // namespace rover

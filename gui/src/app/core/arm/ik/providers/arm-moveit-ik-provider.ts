@@ -9,12 +9,12 @@ import {
 import { RosConnection } from '../../../ros/ros-connection';
 import { RosHeartbeatMonitor } from '../../../ros/ros-heartbeat-monitor';
 
-const MOVEIT_TARGET_TOPIC = '/arm/target_pose';
-const MOVEIT_ORIENTATION_LOCK_TOPIC = '/arm/orientation_lock';
-const MOVEIT_STATUS_TOPIC = '/arm/moveit/status';
+const MOVEIT_TARGET_TOPIC = '/arm/ik/target_pose';
+const MOVEIT_ORIENTATION_LOCK_TOPIC = '/arm/ik/orientation_lock';
+const MOVEIT_STATUS_TOPIC = '/arm/ik/status';
 const POSE_STAMPED_MESSAGE_TYPE = 'geometry_msgs/PoseStamped';
 const BOOL_MESSAGE_TYPE = 'std_msgs/Bool';
-const MOVEIT_STATUS_MESSAGE_TYPE = 'telemetry_interfaces/msg/ArmMoveItStatus';
+const MOVEIT_STATUS_MESSAGE_TYPE = 'shared_telemetry_interfaces/msg/ArmMoveItStatus';
 const MOVEIT_RESPONSE_TIMEOUT_MS = 15_000;
 const MOVEIT_LOG_PREFIX = '[MoveIt2]';
 

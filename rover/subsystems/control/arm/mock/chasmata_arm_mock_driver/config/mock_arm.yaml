@@ -1,0 +1,17 @@
+chasmata_arm_mock_driver:
+  ros__parameters:
+    state_period_ms: 100
+    rover_telemetry_period_ms: 1000
+    velocity_command_timeout_ms: 500
+    feedback_freshness_timeout_ms: 500
+    # Values follow the mock URDF's CAN ID order.
+    initial_positions: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    motor_temperature_base_c: 30.0
+    motor_temperature_step_c: 1.0
+    bus_voltage: 24.0
+    torque_bias: 0.15
+    torque_position_gain: 0.35
+    torque_acceleration_gain: 0.4
+    torque_velocity_gain: 0.6
+    current_scale: 2.0
+    bus_current_factor: 0.8

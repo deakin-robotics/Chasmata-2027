@@ -30,7 +30,7 @@ function createRosClient(): Ros {
 }
 
 function publishStatus(msg: Record<string, unknown>): void {
-  rosMocks.handlers.get('/arm/moveit/status')?.({
+  rosMocks.handlers.get('/arm/ik/status')?.({
     op: 'publish',
     msg,
   });
@@ -75,7 +75,7 @@ describe('ArmMoveItIkProvider', () => {
   it('publishes a target pose and resolves on a successful execution event', async () => {
     const request = provider.solve(target);
     const targetMessage = rosMocks.sentMessages.find(
-      (message) => message['op'] === 'publish' && message['topic'] === '/arm/target_pose',
+      (message) => message['op'] === 'publish' && message['topic'] === '/arm/ik/target_pose',
     );
 
     expect(targetMessage?.['msg']).toEqual(expect.objectContaining({
@@ -90,7 +90,7 @@ describe('ArmMoveItIkProvider', () => {
 
     expect(rosMocks.sentMessages).toContainEqual(expect.objectContaining({
       op: 'publish',
-      topic: '/arm/orientation_lock',
+      topic: '/arm/ik/orientation_lock',
       msg: { data: false },
     }));
 
@@ -112,10 +112,10 @@ describe('ArmMoveItIkProvider', () => {
 
     expect(rosMocks.sentMessages).toContainEqual(expect.objectContaining({
       op: 'publish',
-      topic: '/arm/orientation_lock',
+      topic: '/arm/ik/orientation_lock',
       msg: { data: false },
     }));
-    expect(rosMocks.sentMessages.some((message) => message['topic'] === '/arm/target_pose')).toBe(false);
+    expect(rosMocks.sentMessages.some((message) => message['topic'] === '/arm/ik/target_pose')).toBe(false);
   });
 
   it('supersedes an active target and keeps the newest request', async () => {

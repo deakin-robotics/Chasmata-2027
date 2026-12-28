@@ -2,17 +2,17 @@
 build/
 install/
 log/
-rover/rover/.env
-rover/rover/.env.drive
-rover/subsystems/control/arm/config/arm_hardware.yaml
-rover/subsystems/control/arm/config/arm_manual.yaml
-rover/subsystems/control/arm/config/robot_arm.urdf
-rover/subsystems/control/arm/config/arm_controllers.yaml
+rover/rover_core/.env
+rover/rover_core/.env.drive
+rover/subsystems/control/arm/real/config/arm_hardware.yaml
+rover/subsystems/control/arm/real/config/arm_manual.yaml
+rover/subsystems/control/arm/real/config/robot_arm.urdf
+rover/subsystems/control/arm/real/config/arm_controllers.yaml
 old_code/
 
 # Python bytecode caches
 __pycache__/
 *.py[cod]
 
-rover/rover/.env
-rover/rover/.env.drive
+rover/rover_core/.env
+rover/rover_core/.env.drive

@@ -1,10 +1,10 @@
 # Rover arm control
 
-ROS 2 Jazzy control stack for the rover's six degree of freedom arm. The arm uses `ros2_control` and CAN. The end effector has a separate driver. Start with the [driver operating guide](rover_ws/src/dcr_arm_driver/README.md) and [hardware commissioning guide](docs/hardware-commissioning.md).
+ROS 2 Jazzy control stack for the rover's six degree of freedom arm. The arm uses `ros2_control` and CAN. The end effector has a separate driver. Start with the [driver operating guide](real/rover_ws/src/chasmata_arm_real_driver/README.md) and [hardware commissioning guide](docs/hardware-commissioning.md).
 
 The driver starts inhibited. Its default hardware profile disables motion. Mock tests do not establish that a gravity loaded physical arm will remain supported after CAN, motor power or torque loss. Keep physical motion disabled until the commissioning gates are satisfied.
 
-To assign the six motors, run `ros2 run dcr_arm_driver configure_arm_motors ~/arm-setup --interface can0` with one motor connected at a time. After assembly, the generated profile lets the operator register the physically folded arm in joint coordinates. [Motor setup and folded calibration](docs/hardware-commissioning.md#configure-the-six-arm-motors)
+To assign the six motors, run `ros2 run chasmata_arm_real_driver configure_arm_motors ~/arm-setup --interface can0` with one motor connected at a time. After assembly, the generated profile lets the operator register the physically folded arm in joint coordinates. [Motor setup and folded calibration](docs/hardware-commissioning.md#configure-the-six-arm-motors)
 
 ## Architecture
 
@@ -21,7 +21,8 @@ flowchart LR
       bridge[nobleo_socketcan_bridge<br/>upstream package]
       motors[Six arm motors<br/>CAN IDs 0x01 to 0x06]
       telemetry[/motor_stat_1<br/>/motor_stat_2]
-      states[/arm/joint_states]
+      states[/arm/telemetry/joint_states]
+      aggregate[/arm/telemetry/rover<br/>/arm/telemetry/gui]
       status[/arm/control/status]
       cm --> trajectory
       trajectory -->|position commands| hw
@@ -46,7 +47,7 @@ A separate USB mock bridge can emulate the motor CAN protocol through the Arduin
 
 ## Six joint reference
 
-Ranges and speeds below are read from `urdf/robot_arm.urdf`. The range entries are model limits, not measured safe physical limits. All six configured joints currently have a URDF velocity limit of 1 rad/s. That limit constrains software commands; it does not set or verify a motor controller's speed or current limit.
+Ranges and speeds below are read from the commissioned `real/config/robot_arm.urdf`. The range entries are model limits, not measured safe physical limits. All six configured joints currently have a URDF velocity limit of 1 rad/s. That limit constrains software commands; it does not set or verify a motor controller's speed or current limit.
 
 | Joint | CAN ID | Position range (rad) | Position range (degrees) | URDF velocity |
 | --- | ---: | ---: | ---: | ---: |
@@ -89,21 +90,26 @@ Both status replies are 8-byte frames from the responding motor's CAN ID. These 
 | `0xAE` | `data[6]` | `0` disabled; `1` voltage; `2` current; `3` speed; `4` position | Controller mode |
 | `0xAE` | `data[7]` | Bit flags: 0 voltage, 1 current, 2 temperature, 3 encoder, 6 hardware, 7 software | Faults |
 
-The A4/Ae response layout and units are implemented in [`motor.cpp`](rover_ws/src/dcr_arm_driver/src/motor.cpp). Bytes not listed above are unused by this parser.
+The A4/Ae response layout and units are implemented in [`motor.cpp`](real/rover_ws/src/chasmata_arm_real_driver/src/motor.cpp). Bytes not listed above are unused by this parser.
 
 ## Interfaces and safety behavior
 
 | Interface | Type | Purpose |
 | --- | --- | --- |
-| `/arm/direct_drive` | `dcr_arm_driver/msg/DirectDrive` | Per-joint direct position (degrees) or speed (RPM), refreshed at least 10 Hz |
+| `/arm/direct_drive` | `chasmata_arm_real_driver/msg/DirectDrive` | Per-joint direct position (degrees) or speed (RPM), refreshed at least 10 Hz |
 | `/estop` | `std_msgs/msg/Bool` | Live stop state; clear heartbeat expires after 500 ms |
 | `/arm/rearm` | `std_srvs/srv/Trigger` | Explicit recovery after healthy feedback, live clear E-stop and stationary arm |
 | `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Physically confirm calibrated encoder turn after feedback loss |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Control gated trajectory action in radians |
 | `/arm_real_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Internal driver trajectory controller |
-| `/arm/joint_states` | `sensor_msgs/msg/JointState` | Measured position (rad) and velocity (rad/s) |
-| `/motor_stat_1`, `/motor_stat_2` | `arm_interfaces` messages | Motor encoder and controller telemetry |
-| `/arm/control/status` | `telemetry_interfaces/msg/ArmControlStatus` | Driver readiness, feedback freshness and inhibit reason |
+| `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz joint position and velocity feedback for Rover, GUI, and MoveIt |
+| `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate at 1 Hz and immediate fault/safety changes |
+| `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Detailed aggregate up to 10 Hz while the ARM detail page is open |
+| `/arm/telemetry/high_rate_request` | `shared_telemetry_interfaces/msg/TelemetryDemand` | GUI-to-Rover lease for detailed ARM telemetry |
+| `/arm/driver/high_rate_enabled` | `std_msgs/msg/Bool` | Rover-to-driver aggregate live telemetry demand |
+| `/motor_stat_1`, `/motor_stat_2` | `rover_arm_interfaces` messages | Motor encoder and controller telemetry |
+| `/arm/control/status` | `shared_telemetry_interfaces/msg/ArmControlStatus` | Driver readiness, feedback freshness and inhibit reason |
+| `/mock/arm/set_fault` | `chasmata_arm_mock_driver/srv/SetFault` | Mock-only, hardware-free fault injection for ECAM testing |
 | `/socketcan_bridge/tx`, `/socketcan_bridge/rx` | `can_msgs/msg/Frame` | CAN transport to and from the bridge |
 
 The driver latches inhibition on stale feedback/status (250 ms), reported motor fault, invalid or ambiguous encoder, overspeed, CAN error frame, asserted/unknown/stale E-stop, expired direct command, invalid controller target, and lifecycle shutdown/error. Inhibition requests zero speed and rejects motion. A stop request cannot cross a disconnected CAN bus or guarantee torque after power loss. The driver never homes automatically, resumes an old command after recovery, or clears motor faults automatically. See the commissioning guide for recovery steps and physical stop requirements.
@@ -123,30 +129,11 @@ support and stop arrangements.
 
 ```text
 rover/subsystems/control/arm/
-├── README.md
-├── docs/
-│   ├── ARM_RTM.md
-│   ├── hardware-commissioning.md
-│   ├── mock-hardware-verification-handover.md
-│   └── evidence/
-├── rover_ws/src/
-│   ├── arm_interfaces/                 # Motor telemetry messages
-│   ├── dcr_arm_driver/
-│   │   ├── config/
-│   │   │   ├── arm_control.launch.py
-│   │   │   ├── arm_controllers.yaml
-│   │   │   └── single_joint_bench_controllers.yaml
-│   │   ├── include/dcr_arm_driver/     # Hardware interface and protocol headers
-│   │   ├── msg/DirectDrive.msg
-│   │   ├── src/                        # ros2_control interface and CAN protocol
-│   │   ├── test/                       # Driver regression tests
-│   │   ├── urdf/
-│   │   │   ├── robot_arm.urdf
-│   │   │   └── single_joint_bench.urdf
-│   │   └── README.md                   # Detailed operating instructions
-│   ├── dcr_ee_driver/                  # Separate end-effector driver
-│   └── nobleo_socketcan_bridge/        # Upstream CAN bridge, kept unmodified
-└── microcontroller/mock_hardware/      # Arduino protocol simulator and USB bridge
+|-- docs/                       # Shared commissioning and interface docs
+|-- mock/chasmata_arm_mock_driver/
+`-- real/
+    |-- config/                 # Real hardware and operator configuration
+    `-- rover_ws/src/           # Real driver and its ROS workspace packages
 ```
 
-The single-joint profile is an example with motion disabled and provisional limits. Calibrate it for the secured motor before enabling a local bench copy. The detailed commands, Docker build, mock setup, raw CAN inspection, direct control and fault recovery procedures are in the [driver README](rover_ws/src/dcr_arm_driver/README.md).
+The single-joint profile is an example with motion disabled and provisional limits. Calibrate it for the secured motor before enabling a local bench copy. The detailed commands, Docker build, mock setup, raw CAN inspection, direct control and fault recovery procedures are in the [driver README](real/rover_ws/src/chasmata_arm_real_driver/README.md).

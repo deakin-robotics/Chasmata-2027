@@ -18,11 +18,11 @@ flowchart TB
     locked[4b. LOCKED<br/>arm group<br/>J4-pivot goal + EE orientation constraint]
     partial[5a. Partial trajectory<br/>J1-J3]
     full[5b. Complete trajectory<br/>J1-J6]
-    wrist[5c. /arm/joy<br/>J4-J6 operator wrist input]
+    wrist[5c. /arm/control/joy<br/>J4-J6 operator wrist input]
     override[5d. LAW Override<br/>manual joint control<br/>J1-J6]
     action[6. FollowJointTrajectory action]
     rover[7. Rover<br/>validate limits, execute/reject]
-    telemetry[8. /arm/joint_states + MoveIt2 status]
+    telemetry[8. /arm/telemetry/joint_states + MoveIt2 status]
 
     target --> coordinator --> solveService --> moveit
     moveit --> unlocked --> partial --> action
@@ -30,7 +30,7 @@ flowchart TB
     coordinator -. UNLOCKED .-> wrist
     wrist --> rover
     coordinator -. LAW Override .-> override
-    override -->|/arm/joy| rover
+    override -->|/arm/control/joy| rover
     action --> rover --> telemetry --> coordinator
 ```
 
@@ -39,19 +39,19 @@ most every 500 ms while the operator is moving the target. A newer target
 cancels the active rover trajectory and MoveIt2 replans from current rover
 telemetry. A superseded GUI request resolves without becoming `INVALID`.
 
-`/arm/target_pose` is a `geometry_msgs/PoseStamped` in `base_link`:
+`/arm/ik/target_pose` is a `geometry_msgs/PoseStamped` in `base_link`:
 
 - `position` is the target position of `j4_pivot_link`.
 - `orientation` is the desired orientation of `ee_link`.
 - The timestamp carries the GUI request ID.
 
-`/arm/orientation_lock` is a `std_msgs/Bool`. `false` selects UNLOCKED and
+`/arm/ik/orientation_lock` is a `std_msgs/Bool`. `false` selects UNLOCKED and
 `true` selects LOCKED. Changing the lock state cancels the active trajectory
 and causes the current target to be replanned.
 
 In UNLOCKED mode, MoveIt2 uses the `position_arm` group and sends a partial
 J1-J3 trajectory. The operator independently controls J4-J6 through
-`/arm/joy`. Pressing L3 toggles the local orientation state while Position mode
+`/arm/control/joy`. Pressing L3 toggles the local orientation state while Position mode
 is active. In LOCKED mode, MoveIt2 uses the full `arm` group, plans to the
 J4-pivot position while constraining `ee_link` to the requested orientation,
 and sends a complete J1-J6 trajectory. While LOCKED, joystick and trigger
@@ -69,7 +69,7 @@ constraints compatible with the configured MoveIt2 kinematics solver.
 
 The GUI model is [`public/assets/kinematics/arm.urdf`](../public/assets/kinematics/arm.urdf).
 The MoveIt2 base station uses the matching copy in
-`basestation/arm_moveit_config/config/arm.urdf`.
+`basestation/basestation_arm_moveit_config/config/arm.urdf`.
 
 `j4_pivot_link` is a fixed frame at the `yaw_joint` origin. The terminal link
 is `ee_link`. The six movable joints are:
@@ -122,7 +122,7 @@ Implemented:
 - EE orientation constraint in LOCKED mode.
 - Time parameterization, cancellation, replanning, and MoveIt2 status events.
 - J4-pivot target and rover-telemetry markers in the model viewer.
-- Direct UNLOCKED wrist control through `/arm/joy`.
+- Direct UNLOCKED wrist control through `/arm/control/joy`.
 - L3 orientation-lock toggle in Position mode.
 
 Not enabled yet:

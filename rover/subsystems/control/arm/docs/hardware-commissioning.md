@@ -8,10 +8,10 @@ The shipped URDF uses the historical 1:1 mapping. Each commissioned joint has it
 
 ## Configure the six arm motors
 
-1. Build and source `dcr_arm_driver` on Linux. Bring up the SocketCAN adapter at the verified motor bitrate. Stop the arm driver, bench controller and other senders on this bus. Connect only the motor named at each prompt. Two devices sharing one address can appear as a single responder.
+1. Build and source `chasmata_arm_real_driver` on Linux. Bring up the SocketCAN adapter at the verified motor bitrate. Stop the arm driver, bench controller and other senders on this bus. Connect only the motor named at each prompt. Two devices sharing one address can appear as a single responder.
 
    ```bash
-   ros2 run dcr_arm_driver configure_arm_motors ~/arm-setup --interface can0
+   ros2 run chasmata_arm_real_driver configure_arm_motors ~/arm-setup --interface can0
    ```
 
 2. Review the responding CAN ID, reported gearbox ratio, pole pairs, torque constant, version codes, encoder counts, speed, currents, voltage, temperature, operating mode and fault byte. The tool reads GDZ commands B0, A0, A3, A4 and AE. Identify the physical joint from its installation or label. Enter the verified number of **CAN motor revolutions per positive joint revolution**, including the sign. For example, enter `-36` if positive joint motion corresponds to 36 negative CAN turns, or `1` for positive joint-side feedback. Verify whether the controller already accounts for the gearbox. Enter the joint's angle **in radians** at the folded fixture or measured pose. The tool checks that angle against the model limits. Physical folded angles must be supplied for this arm. [SteadyWin GDZ driver documents](https://steadywin-motor.com/products/document-download)
@@ -25,14 +25,14 @@ The shipped URDF uses the historical 1:1 mapping. Each commissioned joint has it
    ```
 
    ```bash
-   ros2 launch dcr_arm_driver arm_control.launch.py urdf:="$HOME/arm-setup/arm.urdf"
+   ros2 launch chasmata_arm_real_driver arm_control.launch.py urdf:="$HOME/arm-setup/arm.urdf"
    ```
 
 5. With E-stop actively asserted and trajectories canceled, confirm the physical pose and check the returned `success` field. Read the joint names and positions together to verify all six folded angles.
 
    ```bash
    ros2 service call /arm/confirm_folded_pose std_srvs/srv/Trigger '{}'
-   ros2 topic echo /arm/joint_states --once
+   ros2 topic echo /arm/telemetry/joint_states --once
    ```
 
    Capture requires fresh multi-turn position, stationary speed (within 0.05 joint rad/s), and fault-free status for every joint. It assigns each current motor count to its configured folded angle in one operation. Motor firmware settings stay intact and motion stays inhibited. The driver uses the same signed conversion for joint feedback, position targets and speed commands. Joint angles, travel limits and velocity limits remain in joint coordinates.
@@ -93,7 +93,7 @@ All encoder and fault-status feedback must be recent, each joint must be station
 Copy the supplied URDF and controller YAML into a reviewed bench profile. The launch now accepts:
 
 ```bash
-ros2 launch dcr_arm_driver arm_control.launch.py \
+ros2 launch chasmata_arm_real_driver arm_control.launch.py \
   urdf:=/absolute/path/bench.urdf controllers:=/absolute/path/bench_controllers.yaml
 ```
 
@@ -106,7 +106,7 @@ Bring up the real SocketCAN adapter separately at its verified bitrate. The hard
 ## Startup and recovery procedure
 
 1. Secure/support the arm; check adapter, bus termination, independent stop and motor configuration. Keep personnel outside the possible fall envelope.
-2. Start bridge and arm stack. Inspect `/arm/joint_states`, motor telemetry and `/arm/control/status`. Confirm actual folded angles and signs before commanding motion.
+2. Start bridge and arm stack. Inspect `/arm/telemetry/joint_states`, `/arm/telemetry/rover`, raw motor diagnostics and `/arm/control/status`. Confirm actual folded angles and signs before commanding motion.
 3. Resolve an ambiguous folded turn only through the supported physical check above. Correct controller faults using the confirmed motor procedure.
 4. Publish the current E-stop state from the live safety authority. To clear, maintain `false` continuously. Cancel active or canceling trajectory goals.
 5. Require at least 500 ms of healthy feedback, and a stationary arm. Call `/arm/rearm` (`std_srvs/srv/Trigger`). Check the response; a failure is not permission to move.
@@ -121,7 +121,7 @@ Queue expiry does not cancel a command already accepted by a motor. The mock fir
 
 ## Regression and physical acceptance
 
-Build `dcr_arm_driver` and `nobleo_socketcan_bridge` in Jazzy. Run the arm test target with `colcon test --packages-select dcr_arm_driver`, then `colcon test-result --verbose`. The fixture filters motion commands from status requests and exercises startup, fault latching, command/heartbeat loss, ambiguous recovery, stale replies, overspeed, bad targets and lifecycle status.
+Build `chasmata_arm_real_driver` and `nobleo_socketcan_bridge` in Jazzy. Run the arm test target with `colcon test --packages-select chasmata_arm_real_driver`, then `colcon test-result --verbose`. The fixture filters motion commands from status requests and exercises startup, fault latching, command/heartbeat loss, ambiguous recovery, stale replies, overspeed, bad targets and lifecycle status.
 
 Run USB queue tests with the ROS environment sourced:
 

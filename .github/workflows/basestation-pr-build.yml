@@ -6,8 +6,8 @@ on:
       - 'basestation/**'
       - 'interfaces/**'
       - 'gui/**'
-      - 'rover/rover/**'
-      - 'rover/shared/ecam_alerts/**'
+      - 'rover/rover_core/**'
+      - 'rover/shared/shared_ecam_alerts/**'
       - '.github/workflows/basestation-pr-build.yml'
 
 defaults:
@@ -47,12 +47,12 @@ jobs:
       - name: Build BaseStation image
         run: docker build -f basestation/Dockerfile -t basestation-ci .
       - name: Build mock rover image
-        run: docker build -f rover/rover/Dockerfile -t rover-ci .
+        run: docker build -f rover/rover_core/Dockerfile -t rover-ci .
       - name: Run shared ECAM aggregation tests in an isolated ROS domain
         run: |
           mkdir -p "$RUNNER_TEMP/basestation-test-results"
           docker run --rm --network none -e ROS_DOMAIN_ID=148 --entrypoint /bin/bash rover-ci -lc \
-            'source /opt/ros/jazzy/setup.bash && source /workspace/install/setup.bash && cd /workspace && colcon test --packages-select ecam_alerts && colcon test-result --verbose' 2>&1 | tee "$RUNNER_TEMP/basestation-test-results/ecam-tests.log"
+            'source /opt/ros/jazzy/setup.bash && source /workspace/install/setup.bash && cd /workspace && colcon test --packages-select shared_ecam_alerts && colcon test-result --verbose' 2>&1 | tee "$RUNNER_TEMP/basestation-test-results/ecam-tests.log"
       - name: Run MoveIt and mock rover integration tests
         run: |
           mkdir -p "$RUNNER_TEMP/basestation-test-results"

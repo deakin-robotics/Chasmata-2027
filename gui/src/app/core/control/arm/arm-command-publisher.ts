@@ -15,7 +15,7 @@ export interface ArmJoyCommandOptions {
   readonly includeTriggers?: boolean;
 }
 
-const ARM_JOY_TOPIC = '/arm/joy';
+const ARM_JOY_TOPIC = '/arm/control/joy';
 const JOY_MESSAGE_TYPE = 'sensor_msgs/Joy';
 const ARM_AXES_COUNT = 10;
 const ARM_BUTTON_COUNT = 12;
@@ -28,7 +28,7 @@ const STOP_COMMAND: ArmJoyCommand = {
 };
 
 
-/** Adapts Arm Joy commands to the ROS /arm/joy protocol. */
+/** Adapts Arm Joy commands to the ROS /arm/control/joy protocol. */
 @Service()
 export class ArmCommandPublisher {
   private readonly rosConnection = inject(RosConnection);

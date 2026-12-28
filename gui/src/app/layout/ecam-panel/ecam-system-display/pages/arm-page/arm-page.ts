@@ -1,5 +1,8 @@
-import { Component, inject } from '@angular/core';
+import { Component, effect, inject } from '@angular/core';
+import { Topic } from 'roslib';
 import { ArmTelemetryService } from '../../../../../core/arm/telemetry/arm-telemetry.service';
+import { RosConnection } from '../../../../../core/ros/ros-connection';
+import { RosHeartbeatMonitor } from '../../../../../core/ros/ros-heartbeat-monitor';
 
 @Component({
   selector: 'app-arm-page',
@@ -8,6 +11,18 @@ import { ArmTelemetryService } from '../../../../../core/arm/telemetry/arm-telem
 })
 export class ArmPage {
   private readonly telemetry = inject(ArmTelemetryService);
+  private readonly connection = inject(RosConnection);
+  private readonly heartbeat = inject(RosHeartbeatMonitor);
+  private readonly clientId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+  private readonly demandEffect = effect((onCleanup) => {
+    const client = this.connection.client();
+    if (!client || !this.heartbeat.roverAvailable()) return;
+    const topic = new Topic({ ros: client, name: '/arm/telemetry/high_rate_request', messageType: 'shared_telemetry_interfaces/msg/TelemetryDemand' });
+    const send = (active: boolean) => topic.publish({ client_id: this.clientId, active });
+    send(true);
+    const timer = setInterval(() => send(true), 1000);
+    onCleanup(() => { clearInterval(timer); try { send(false); } catch { /* lease expires on disconnect */ } topic.unadvertise(); });
+  });
   readonly feedbackStatus = this.telemetry.feedbackStatus;
   readonly planner = this.telemetry.planner;
   command(name: string): string {

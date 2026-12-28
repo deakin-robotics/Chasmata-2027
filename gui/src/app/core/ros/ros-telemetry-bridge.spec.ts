@@ -21,7 +21,7 @@ describe('RosTelemetryBridge', () => {
     const baseAvailable = signal(true);
     let callback: ((message: unknown) => void) | undefined;
     vi.spyOn(Topic.prototype, 'subscribe').mockImplementation(function (this: Topic, handler) {
-      if (this.name === '/arm/moveit/status') callback = handler as (message: unknown) => void;
+      if (this.name === '/arm/ik/status') callback = handler as (message: unknown) => void;
     });
     vi.spyOn(Topic.prototype, 'unsubscribe').mockImplementation(() => {});
     TestBed.configureTestingModule({ providers: [
@@ -155,13 +155,13 @@ describe('RosTelemetryBridge', () => {
       ({ topic }) => topic.ros === roverClient && topic.name === '/fma/state',
     )!;
     const roverJointStates = subscriptions.find(
-      ({ topic }) => topic.ros === roverClient && topic.name === '/telemetry/arm/joint_states',
+      ({ topic }) => topic.ros === roverClient && topic.name === '/arm/telemetry/joint_states',
     )!;
 
     roverFma.callback(fmaMessage(DriveMode.Velocity));
     expect(getDriveMode(fmaState)).toBe(DriveMode.Velocity);
     expect(fmaState.hasFmaTelemetry()).toBe(true);
-    expect(subscriptions).toHaveLength(14);
+    expect(subscriptions).toHaveLength(5);
     expect(subscriptions.every(({ topic }) => topic.ros === roverClient)).toBe(true);
 
     const recovery = subscriptions.find(({ topic }) => topic.name === '/telemetry/recovery_snapshot')!;
@@ -189,8 +189,13 @@ describe('RosTelemetryBridge', () => {
     recovery.callback({ drive_joint_valid: true, drive_joints: { name: ['front_left_wheel_joint'], velocity: [2.5] } });
     expect(driveTelemetry.wheelVelocities()?.['front_left_wheel_joint']).toBe(2.5);
     TestBed.inject(DriveViewService).active.set(true);
-    const liveDrive = subscriptions.find(({ topic }) => topic.name === '/telemetry/drive/live/joint_states')!;
-    liveDrive.callback({ name: ['front_left_wheel_joint'], velocity: [5] });
+    const liveDrive = subscriptions.find(({ topic }) => topic.name === '/drivetrain/telemetry/gui')!;
+    liveDrive.callback({
+      wheel_states_valid: true,
+      wheel_states: { name: ['front_left_wheel_joint'], velocity: [5] },
+      wheel_states_age_ms: 0,
+      wheels: [],
+    });
     recovery.callback({ drive_joint_valid: true, drive_joints: { name: ['front_left_wheel_joint'], velocity: [3] } });
     expect(driveTelemetry.wheelVelocities()?.['front_left_wheel_joint']).toBe(5);
     recovery.callback({ drive_joint_valid: true, drive_joint_age_ms: 1000, drive_joints: { name: ['front_left_wheel_joint'], velocity: [1] } });
