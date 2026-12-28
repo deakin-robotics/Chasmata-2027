@@ -69,6 +69,25 @@ TEST(TelemetryBackends, SnapshotRecoversFreshDataAndExpiresStoppedSources)
   EXPECT_TRUE(received.back().drive_odometry_valid);
   EXPECT_DOUBLE_EQ(received.back().drive_odometry.pose.pose.position.x, 2.5);
   EXPECT_FALSE(received.back().unavailable_fields.empty());
+  sample.commands_valid = true; sample.commands_age_ms = 1000;
+  sample.odometry_age_ms = 1000;
+  sample.wheels[0].raw_temperature_age_ms = 9500;
+  sample.wheels[0].raw_current_age_ms = UINT32_MAX;
+  input->publish(sample);
+  rclcpp::spin_some(node);
+  const auto before_drive_age = received.size();
+  const auto drive_age_deadline = std::chrono::steady_clock::now() + 2s;
+  while (received.size() == before_drive_age && std::chrono::steady_clock::now() < drive_age_deadline) {
+    rclcpp::spin_some(node); std::this_thread::sleep_for(20ms);
+  }
+  ASSERT_GT(received.size(), before_drive_age);
+  EXPECT_GT(received.back().drive_command_age_ms, 1500u);
+  EXPECT_FALSE(received.back().drive_command_valid);
+  EXPECT_FALSE(received.back().drive_odometry_valid);
+  EXPECT_GT(received.back().drive_temperature_age_ms[0], 10000u);
+  EXPECT_FALSE(received.back().drive_temperature_valid[0]);
+  EXPECT_EQ(received.back().drive_current_age_ms[0], UINT32_MAX);
+  EXPECT_FALSE(received.back().drive_current_valid[0]);
   arm.joint_commands_age_ms = 1500; arm.direct_commands_age_ms = 1500;
   const auto before_expired_commands = received.size();
   const auto command_deadline = std::chrono::steady_clock::now() + 3s;

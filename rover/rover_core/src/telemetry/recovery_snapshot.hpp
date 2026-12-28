@@ -78,30 +78,35 @@ private:
       return static_cast<std::uint32_t>(std::min<std::int64_t>(UINT32_MAX, std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - sample.received).count()));
     };
     const auto drive_fresh = fresh(drive_, 1500ms);
+    const auto drive_age = age_ms(drive_);
+    const auto adjusted_age = [drive_age](std::uint32_t source_age) {
+      return static_cast<std::uint32_t>(std::min<std::uint64_t>(
+        UINT32_MAX, static_cast<std::uint64_t>(source_age) + drive_age));
+    };
     if (drive_fresh) {
       const auto & drive = drive_.value;
-      output.drive_joint_age_ms = drive.wheel_states_age_ms;
-      output.drive_command_age_ms = drive.commands_age_ms;
-      output.drive_odometry_age_ms = drive.odometry_age_ms;
-      output.drive_linear_command_age_ms = drive.linear_command_age_ms;
-      output.drive_joint_valid = drive.wheel_states_valid; if (output.drive_joint_valid) output.drive_joints = drive.wheel_states;
-      output.drive_command_valid = drive.commands_valid; if (output.drive_command_valid) output.drive_commands = drive.commands;
-      output.drive_odometry_valid = drive.odometry_valid; if (output.drive_odometry_valid) output.drive_odometry = drive.odometry;
-      output.drive_linear_command_valid = drive.linear_command_valid; if (output.drive_linear_command_valid) output.drive_linear_command = drive.linear_command;
+      output.drive_joint_age_ms = adjusted_age(drive.wheel_states_age_ms);
+      output.drive_command_age_ms = adjusted_age(drive.commands_age_ms);
+      output.drive_odometry_age_ms = adjusted_age(drive.odometry_age_ms);
+      output.drive_linear_command_age_ms = adjusted_age(drive.linear_command_age_ms);
+      output.drive_joint_valid = drive.wheel_states_valid && output.drive_joint_age_ms < 1500; if (output.drive_joint_valid) output.drive_joints = drive.wheel_states;
+      output.drive_command_valid = drive.commands_valid && output.drive_command_age_ms < 1500; if (output.drive_command_valid) output.drive_commands = drive.commands;
+      output.drive_odometry_valid = drive.odometry_valid && output.drive_odometry_age_ms < 1500; if (output.drive_odometry_valid) output.drive_odometry = drive.odometry;
+      output.drive_linear_command_valid = drive.linear_command_valid && output.drive_linear_command_age_ms < 1500; if (output.drive_linear_command_valid) output.drive_linear_command = drive.linear_command;
       for (std::size_t i = 0; i < std::min<std::size_t>(4, drive.wheels.size()); ++i) {
         const auto & wheel = drive.wheels[i];
-        output.drive_temperature_age_ms[i] = wheel.raw_temperature_age_ms;
-        output.drive_temperature_valid[i] = wheel.raw_temperature_valid;
-        if (wheel.raw_temperature_valid) output.drive_temperature_raw[i] = wheel.raw_temperature;
-        output.drive_current_age_ms[i] = wheel.raw_current_age_ms;
-        output.drive_current_valid[i] = wheel.raw_current_valid;
-        if (wheel.raw_current_valid) output.drive_current_raw[i] = wheel.raw_current;
+        output.drive_temperature_age_ms[i] = adjusted_age(wheel.raw_temperature_age_ms);
+        output.drive_temperature_valid[i] = wheel.raw_temperature_valid && output.drive_temperature_age_ms[i] < 10000;
+        if (output.drive_temperature_valid[i]) output.drive_temperature_raw[i] = wheel.raw_temperature;
+        output.drive_current_age_ms[i] = adjusted_age(wheel.raw_current_age_ms);
+        output.drive_current_valid[i] = wheel.raw_current_valid && output.drive_current_age_ms[i] < 10000;
+        if (output.drive_current_valid[i]) output.drive_current_raw[i] = wheel.raw_current;
       }
     } else {
-      output.drive_joint_age_ms = age_ms(drive_);
-      output.drive_command_age_ms = age_ms(drive_);
-      output.drive_odometry_age_ms = age_ms(drive_);
-      output.drive_linear_command_age_ms = age_ms(drive_);
+      output.drive_joint_age_ms = adjusted_age(drive_.value.wheel_states_age_ms);
+      output.drive_command_age_ms = adjusted_age(drive_.value.commands_age_ms);
+      output.drive_odometry_age_ms = adjusted_age(drive_.value.odometry_age_ms);
+      output.drive_linear_command_age_ms = adjusted_age(drive_.value.linear_command_age_ms);
       output.drive_temperature_age_ms.fill(UINT32_MAX);
       output.drive_current_age_ms.fill(UINT32_MAX);
     }
