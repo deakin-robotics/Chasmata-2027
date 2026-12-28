@@ -39,7 +39,7 @@ TEST_F(ArmBackendSelection, MockSelectionCreatesSimulatorEndpoints)
   EXPECT_EQ(client->count_publishers("/arm/telemetry/joint_states"), 1u);
 }
 
-TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFailures)
+TEST_F(ArmBackendSelection, MockTrajectoryRunsIndependentlyOfFeedbackAndReportsDriverFailures)
 {
   using Trajectory = control_msgs::action::FollowJointTrajectory;
   using Status = shared_telemetry_interfaces::msg::ArmControlStatus;
@@ -56,6 +56,15 @@ TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFail
     [&](const shared_telemetry_interfaces::msg::FmaState & message) { fma = message; });
   auto state_pub = driver->create_publisher<sensor_msgs::msg::JointState>(
     "/arm/telemetry/joint_states", 10);
+  size_t observed_joint_state_count = 0;
+  double observed_base_position = 0.0;
+  auto state_observer = client->create_subscription<sensor_msgs::msg::JointState>(
+    "/arm/telemetry/joint_states", 10, [&](const sensor_msgs::msg::JointState & message) {
+      const auto found = std::find(message.name.begin(), message.name.end(), "base_joint");
+      if (found == message.name.end()) return;
+      observed_base_position = message.position[static_cast<size_t>(found - message.name.begin())];
+      ++observed_joint_state_count;
+    });
   auto status_pub = driver->create_publisher<Status>("/arm/control/status", rclcpp::QoS(1).reliable().transient_local());
   uint64_t received_status_count = 0;
   bool received_inhibited = false;
@@ -66,28 +75,34 @@ TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFail
   actual_state.position.assign(6, 0.0);
   actual_state.velocity.assign(6, 0.0);
   std::vector<double> published_base_positions;
+  size_t trajectory_command_count = 0;
+  size_t trajectory_feedback_count = 0;
+  bool count_trajectory_commands = false;
+  bool force_path_violation = false;
   bool accepting_commands = true;
   bool saw_combined_command = false;
   shared_arm_interfaces::msg::ArmJointCommand latest_command;
   auto commands = driver->create_subscription<shared_arm_interfaces::msg::ArmJointCommand>("/arm/driver/joint_commands", 1,
-    [state_pub, &actual_state, &published_base_positions, &accepting_commands, &saw_combined_command, &latest_command](const shared_arm_interfaces::msg::ArmJointCommand & command) {
+    [&actual_state, &trajectory_command_count, &count_trajectory_commands, &accepting_commands, &saw_combined_command, &latest_command](const shared_arm_interfaces::msg::ArmJointCommand & command) {
       if (!accepting_commands) return;
       latest_command = command;
+      if (count_trajectory_commands && !command.position_joint_names.empty()) ++trajectory_command_count;
       saw_combined_command = saw_combined_command ||
         (!command.position_joint_names.empty() && !command.velocity_joint_names.empty());
       for (size_t i = 0; i < command.position_joint_names.size(); ++i) {
         const auto found = std::find(actual_state.name.begin(), actual_state.name.end(), command.position_joint_names[i]);
         if (found != actual_state.name.end()) actual_state.position[static_cast<size_t>(found - actual_state.name.begin())] = command.positions[i] + 0.005;
       }
-      published_base_positions.push_back(actual_state.position[0]);
-      state_pub->publish(actual_state);
     });
   Status status;
   status.hardware_active = status.estop_clear = status.feedback_fresh = status.motor_status_safe = true;
   auto status_timer = driver->create_wall_timer(50ms, [&] { status_pub->publish(status); });
   auto state_timer = driver->create_wall_timer(50ms, [&] {
-    published_base_positions.push_back(actual_state.position[0]);
-    state_pub->publish(actual_state);
+    auto feedback_state = actual_state;
+    if (force_path_violation) feedback_state.position[0] = 1.0;
+    published_base_positions.push_back(feedback_state.position[0]);
+    if (count_trajectory_commands) ++trajectory_feedback_count;
+    state_pub->publish(feedback_state);
   });
 
   auto action = rclcpp_action::create_client<Trajectory>(client, "/arm_controller/follow_joint_trajectory");
@@ -127,7 +142,7 @@ TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFail
   trajectory_msgs::msg::JointTrajectoryPoint point;
   point.positions = {0.1, 0.1, 0.1};
   point.time_from_start.sec = 0;
-  point.time_from_start.nanosec = 50000000;
+  point.time_from_start.nanosec = 200000000;
   goal.trajectory.points.push_back(point);
   bool feedback_received = false;
   double final_actual_base = 0.0;
@@ -140,6 +155,9 @@ TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFail
     final_actual_base = feedback->actual.positions[index];
     feedback_received = true;
   };
+  count_trajectory_commands = true;
+  trajectory_command_count = 0;
+  trajectory_feedback_count = 0;
   auto accepted = action->async_send_goal(goal, goal_options);
   ASSERT_TRUE(spin_until([&] { return accepted.wait_for(0s) == std::future_status::ready; }, 2s));
   auto handle = accepted.get();
@@ -149,8 +167,27 @@ TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFail
   EXPECT_EQ(result.get().code, rclcpp_action::ResultCode::SUCCEEDED);
   ASSERT_TRUE(feedback_received);
   EXPECT_TRUE(saw_combined_command);
+  EXPECT_GE(trajectory_command_count, 8u);
+  EXPECT_GT(trajectory_command_count, trajectory_feedback_count);
   EXPECT_TRUE(std::any_of(published_base_positions.begin(), published_base_positions.end(),
     [final_actual_base](double position) { return std::abs(position - final_actual_base) < 1e-9; }));
+
+  force_path_violation = true;
+  auto path_faulted = action->async_send_goal(goal);
+  ASSERT_TRUE(spin_until([&] { return path_faulted.wait_for(0s) == std::future_status::ready; }, 2s));
+  auto path_faulted_handle = path_faulted.get();
+  ASSERT_NE(path_faulted_handle, nullptr);
+  auto path_faulted_result = action->async_get_result(path_faulted_handle);
+  ASSERT_TRUE(spin_until([&] { return path_faulted_result.wait_for(0s) == std::future_status::ready; }, 2s));
+  const auto path_result = path_faulted_result.get();
+  EXPECT_EQ(path_result.code, rclcpp_action::ResultCode::ABORTED);
+  ASSERT_NE(path_result.result, nullptr);
+  EXPECT_EQ(path_result.result->error_code, Trajectory::Result::PATH_TOLERANCE_VIOLATED);
+  force_path_violation = false;
+  const auto state_count_before_recovery = observed_joint_state_count;
+  ASSERT_TRUE(spin_until([&] {
+    return observed_joint_state_count > state_count_before_recovery && observed_base_position < 0.2;
+  }, 1s));
 
   status.motion_inhibited = true;
   auto faulted = action->async_send_goal(goal);
@@ -171,6 +208,11 @@ TEST_F(ArmBackendSelection, MockTrajectoryUsesDriverFeedbackAndReportsDriverFail
   }, 1s));
   accepting_commands = false;
   actual_state.position.assign(6, 0.0);
+  const auto state_count_before_reset = observed_joint_state_count;
+  state_pub->publish(actual_state);
+  ASSERT_TRUE(spin_until([&] {
+    return observed_joint_state_count > state_count_before_reset && std::abs(observed_base_position) < 1e-9;
+  }, 1s));
   goal.goal_time_tolerance.nanosec = 100000000;
   auto not_reached = action->async_send_goal(goal);
   ASSERT_TRUE(spin_until([&] { return not_reached.wait_for(0s) == std::future_status::ready; }, 2s));
