@@ -90,7 +90,6 @@ ArmMockDriver::ArmMockDriver(const rclcpp::NodeOptions & options) : Node("rover_
   rover_telemetry_period_ = std::chrono::milliseconds(declare_parameter<int>("rover_telemetry_period_ms", 1000));
   velocity_command_timeout_ = std::chrono::milliseconds(declare_parameter<int>("velocity_command_timeout_ms", 500));
   feedback_freshness_timeout_ = std::chrono::milliseconds(declare_parameter<int>("feedback_freshness_timeout_ms", 500));
-  initial_positions_ = declare_parameter<std::vector<double>>("initial_positions", {});
   motor_temperature_base_c_ = declare_parameter<double>("motor_temperature_base_c", 30.0);
   motor_temperature_step_c_ = declare_parameter<double>("motor_temperature_step_c", 1.0);
   bus_voltage_ = declare_parameter<double>("bus_voltage", 24.0);
@@ -115,12 +114,14 @@ ArmMockDriver::ArmMockDriver(const rclcpp::NodeOptions & options) : Node("rover_
   }
 
   const auto joints = load_joint_descriptions(urdf_file);
-  if (!initial_positions_.empty() && initial_positions_.size() != joints.size()) {
+  initial_positions_ = declare_parameter<std::vector<double>>(
+    "initial_positions", std::vector<double>(joints.size(), 0.0));
+  if (initial_positions_.size() != joints.size()) {
     throw std::runtime_error("initial_positions must contain one value per movable URDF joint, ordered by CAN ID");
   }
   for (size_t i = 0; i < joints.size(); ++i) {
     const auto & joint = joints[i];
-    const double initial = initial_positions_.empty() ? 0.0 : initial_positions_[i];
+    const double initial = initial_positions_[i];
     if (!std::isfinite(initial) || initial < joint.lower || initial > joint.upper) {
       throw std::runtime_error("Initial position is outside URDF limits for joint " + joint.name);
     }

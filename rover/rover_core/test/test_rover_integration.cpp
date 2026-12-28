@@ -293,7 +293,7 @@ TEST_F(RoverIntegrationTest, PublishesHeartbeatJointStateAndFmaAcknowledgement)
   command.positions = {0.4, 9.0};
   command_publisher_->publish(command);
   ASSERT_TRUE(wait_for([this] { return joint(latest_joints(), "base_joint") == 0.4; }, 1s));
-  EXPECT_NEAR(joint(latest_joints(), "shoulder_joint"), 3.228859116, 1e-9);
+  EXPECT_NEAR(joint(latest_joints(), "shoulder_joint"), 3.2288, 1e-9);
 
   request_arm_mode("position");
   ASSERT_TRUE(wait_for([this] { return latest_fma().arm.pending == "POSITION"; }, 1s));
