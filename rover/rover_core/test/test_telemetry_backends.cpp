@@ -33,6 +33,7 @@ TEST(TelemetryBackends, SnapshotRecoversFreshDataAndExpiresStoppedSources)
   rover_arm_interfaces::msg::ArmTelemetry arm; arm.control_status_valid = true;
   arm.control_status.hardware_active = true; arm.control_status.feedback_fresh = true;
   arm.joint_commands_valid = true; arm.joint_commands.name = {"base_joint"}; arm.joint_commands.position = {0.5};
+  arm.direct_commands_valid = true; arm.direct_commands.emplace_back(); arm.direct_commands.back().id = 1;
   sensor_msgs::msg::JointState arm_joints; arm_joints.name = {"base_joint"}; arm_joints.position = {0.4};
   arm.motor_telemetry_valid = true;
   rover_arm_interfaces::msg::MotorStat1 motor; motor.id = 1; motor.temp = 45; motor.current = 1.2; motor.speed = 3.5; motor.angle = 42;
@@ -51,6 +52,7 @@ TEST(TelemetryBackends, SnapshotRecoversFreshDataAndExpiresStoppedSources)
   EXPECT_DOUBLE_EQ(received.back().drive_joints.velocity[0], 1.25);
   EXPECT_TRUE(received.back().arm_joint_valid);
   EXPECT_TRUE(received.back().arm_trajectory_valid);
+  ASSERT_EQ(received.back().arm_commands.size(), 1u);
   EXPECT_TRUE(received.back().fma_valid);
   EXPECT_EQ(received.back().fma.drive.confirmed, "MANUAL");
   EXPECT_TRUE(received.back().ecam_valid);
@@ -67,6 +69,16 @@ TEST(TelemetryBackends, SnapshotRecoversFreshDataAndExpiresStoppedSources)
   EXPECT_TRUE(received.back().drive_odometry_valid);
   EXPECT_DOUBLE_EQ(received.back().drive_odometry.pose.pose.position.x, 2.5);
   EXPECT_FALSE(received.back().unavailable_fields.empty());
+  arm.joint_commands_age_ms = 1500; arm.direct_commands_age_ms = 1500;
+  const auto before_expired_commands = received.size();
+  const auto command_deadline = std::chrono::steady_clock::now() + 3s;
+  while (received.size() == before_expired_commands && std::chrono::steady_clock::now() < command_deadline) {
+    arm_input->publish(arm); rclcpp::spin_some(node); std::this_thread::sleep_for(20ms);
+  }
+  ASSERT_GT(received.size(), before_expired_commands);
+  EXPECT_TRUE(received.back().arm_status_valid);
+  EXPECT_FALSE(received.back().arm_trajectory_valid);
+  EXPECT_TRUE(received.back().arm_commands.empty());
   const auto previous = received.size();
   const auto stale_until = std::chrono::steady_clock::now() + 4s;
   while ((received.size() == previous || received.back().drive_joint_valid) && std::chrono::steady_clock::now() < stale_until) {

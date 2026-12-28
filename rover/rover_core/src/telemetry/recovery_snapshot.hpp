@@ -66,7 +66,13 @@ private:
     output.arm_status_valid = arm_fresh && arm_.value.control_status_valid; if (output.arm_status_valid) output.arm_status = arm_.value.control_status;
     output.arm_planner_valid = fresh(arm_planner_, 20000ms); if (output.arm_planner_valid) output.arm_planner = arm_planner_.value;
     output.global_estop_valid = fresh(estop_, 600ms); if (output.global_estop_valid) output.global_estop_asserted = estop_.value.data;
-    output.arm_trajectory_valid = arm_fresh && arm_.value.joint_commands_valid; if (output.arm_trajectory_valid) output.arm_trajectory = arm_.value.joint_commands;
+    const auto arm_received_age = arm_fresh ?
+      std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - arm_.received).count() : 1500;
+    const auto arm_command_fresh = [arm_fresh, arm_received_age](std::uint32_t source_age) {
+      return arm_fresh && static_cast<std::uint64_t>(source_age) + static_cast<std::uint64_t>(arm_received_age) < 1500;
+    };
+    output.arm_trajectory_valid = arm_.value.joint_commands_valid && arm_command_fresh(arm_.value.joint_commands_age_ms);
+    if (output.arm_trajectory_valid) output.arm_trajectory = arm_.value.joint_commands;
     const auto age_ms = [](const auto & sample) -> std::uint32_t {
       if (sample.received == Clock::time_point{}) return UINT32_MAX;
       return static_cast<std::uint32_t>(std::min<std::int64_t>(UINT32_MAX, std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - sample.received).count()));
@@ -110,7 +116,7 @@ private:
       detail.id = sample.id; detail.bus_voltage = sample.busv; detail.bus_current = sample.busc; detail.mode = sample.mode;
       output.arm_motor_details.push_back(detail);
     }
-    if (arm_fresh && arm_.value.direct_commands_valid) for (const auto & sample : arm_.value.direct_commands) {
+    if (arm_.value.direct_commands_valid && arm_command_fresh(arm_.value.direct_commands_age_ms)) for (const auto & sample : arm_.value.direct_commands) {
       shared_telemetry_interfaces::msg::RecoveryArmCommand command;
       command.id = sample.id; command.mode = sample.mode; command.value = sample.value;
       output.arm_commands.push_back(command);
