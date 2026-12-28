@@ -1,13 +1,13 @@
 # Rover Dependency Injection
 
-Rover selects a control backend and a matching telemetry backend for ARM and
+Rover selects a control backend and a matching telemetry backend for arm and
 DRIVE at startup. Each subsystem can be configured independently.
 
 ```mermaid
 flowchart LR
     Config["Configuration<br/>arm_backend / drive_backend"] --> Rover["Rover node<br/>selects backends"]
 
-    subgraph Arm["ARM"]
+    subgraph Arm["Arm"]
         ArmControl["ArmBackend<br/>control interface"]
         ArmMock["Mock arm control"]
         ArmReal["Real arm control"]

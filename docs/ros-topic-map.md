@@ -13,7 +13,7 @@ flowchart LR
   Driver -->|GUI telemetry, joint feedback| GUI
 ```
 
-## ARM
+## Arm
 
 ### GUI and Rover Control
 
@@ -26,7 +26,7 @@ flowchart LR
 | Driver → GUI | `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Detailed arm driver snapshot, up to 10 Hz while high-rate telemetry is enabled. |
 | Driver → GUI | `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Joint positions and velocities, published at 10 Hz. GUI mission control reads this feed directly. |
 
-### Rover Control and selected ARM driver
+### Rover Control and selected arm driver
 
 | Direction | Topic | Type | Purpose |
 | --- | --- | --- | --- |
@@ -45,7 +45,7 @@ driver. Both drivers publish the same telemetry interfaces. The aggregate
 messages do not duplicate joint positions or velocities; those come from
 `/arm/telemetry/joint_states`.
 
-### ARM positioning path
+### Arm positioning path
 
 | Direction | Interface | Purpose |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ to the driver directly.
 
 ## Telemetry demand flow
 
-ARM and drivetrain use the same three-step demand flow:
+Arm and drivetrain use the same three-step demand flow:
 
 1. Each GUI page publishes a `TelemetryDemand` lease to Rover while the page is
    open and releases it when closed.

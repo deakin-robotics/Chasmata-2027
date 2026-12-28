@@ -3,7 +3,7 @@
 This document defines the telemetry required by the GUI/base station for the
 Functional Mode Annunciator (FMA), Electronic Centralized Advisory Monitor
 (ECAM), and System Display (SD) pages. It defines what the GUI needs to
-receive. The selected ARM and drivetrain drivers assemble their aggregates;
+receive. The selected arm and drivetrain drivers assemble their aggregates;
 Rover monitors the 1 Hz streams, manages GUI telemetry demand, and publishes the
 recovery snapshot.
 
@@ -46,9 +46,9 @@ GUI must render fields as unavailable or unknown when their validity is false
 or their sample is stale. Fields the selected driver cannot provide remain
 invalid; the driver must not substitute zero values for missing measurements.
 
-### ARM telemetry topics
+### Arm telemetry topics
 
-The selected ARM driver publishes `/arm/telemetry/joint_states` continuously
+The selected arm driver publishes `/arm/telemetry/joint_states` continuously
 at 10 Hz as `sensor_msgs/msg/JointState`. It is the sole joint position and
 velocity feed for Rover, the GUI arm model, and MoveIt.
 
@@ -87,7 +87,7 @@ immediately whenever they change:
 - ECAM active alert state.
 
 For subsystem faults and safety state, the selected driver immediately
-publishes its updated Rover aggregate. ARM drivers report ECAM codes through
+publishes its updated Rover aggregate. Arm drivers report ECAM codes through
 the existing ECAM reporter singleton; Rover uses subsystem aggregates for
 monitoring and recovery.
 
@@ -190,7 +190,7 @@ not a rover result and is not included in the rover's `result` enumeration.
 
 ## System Display requirements
 
-The current ARM and DRIVE implementations provide a subset of the requirements
+The current arm and drivetrain implementations provide a subset of the requirements
 below. See `rover/rover_core/src/telemetry/README.md` for the connected topics. A
 1 Hz recovery snapshot reports the available values and identifies categories
 that do not yet have telemetry sources.
@@ -204,7 +204,7 @@ that do not yet have telemetry sources.
 | `CAMERA` | Front, Arm, and Gimbal camera availability; stream health; reconnect state; latency where available; and Gimbal position/control state. Authoritative Gimbal ownership remains in the FMA. |
 | `SYSTEM` | ROS node/service health, CPU/memory/storage/system temperature where available, LED state, and overall diagnostics. E-stop state remains in FMA/ECAM. |
 
-ARM and DRIVE faults and communication failures are presented through ECAM;
+Arm and drivetrain faults and communication failures are presented through ECAM;
 the System Display presents telemetry rather than fault annunciations.
 
 ## Gimbal telemetry
@@ -225,7 +225,7 @@ unavailable indicator instead.
 
 Control and GUI jointly define the semantic GUI-to-ROS contract, including the
 telemetry models, units, validity/staleness rules, and update behaviour. The
-selected ARM and drivetrain drivers own subsystem telemetry assembly and
+selected arm and drivetrain drivers own subsystem telemetry assembly and
 publication. Rover owns lease aggregation, FMA monitoring, and the recovery snapshot.
 Control owns hardware-specific CAN, RS485, camera-server, and safety
 implementation.

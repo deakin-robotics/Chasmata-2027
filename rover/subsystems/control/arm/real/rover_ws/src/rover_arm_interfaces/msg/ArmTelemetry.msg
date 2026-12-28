@@ -1,4 +1,4 @@
-# Complete read-only ARM snapshot assembled by the selected driver.
+# Complete read-only arm snapshot assembled by the selected driver.
 builtin_interfaces/Time stamp
 shared_telemetry_interfaces/ArmControlStatus control_status
 bool control_status_valid

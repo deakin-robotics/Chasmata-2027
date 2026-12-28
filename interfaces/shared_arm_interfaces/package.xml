@@ -2,7 +2,7 @@
 <package format="3">
   <name>shared_arm_interfaces</name>
   <version>0.1.0</version>
-  <description>Shared ROS interfaces for ARM joint commands.</description>
+  <description>Shared ROS interfaces for arm joint commands.</description>
   <maintainer email="robotics@example.com">Deakin Competitive Robotics Club</maintainer>
   <license>Apache-2.0</license>
 

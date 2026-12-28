@@ -39,7 +39,7 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 | `/arm/control/lease` | `std_msgs/msg/UInt64` | Refresh the current ownership token |
 | `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz joint position and velocity feedback for Rover, GUI, and MoveIt |
 | `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate at 1 Hz and immediate fault/safety changes |
-| `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Detailed driver aggregate up to 10 Hz while ARM detail page is open |
+| `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Detailed driver aggregate up to 10 Hz while the arm detail page is open |
 | `/arm/driver/high_rate_enabled` | `std_msgs/msg/Bool` | Rover demand state for the detailed GUI aggregate |
 | `/arm/control/status` | `shared_telemetry_interfaces/msg/ArmControlStatus` | Readiness, configured joint IDs and speed limits, and accepted direct-command request IDs |
 | `/motor_stat_1`, `/motor_stat_2` | `rover_arm_interfaces` telemetry | Per-motor encoder and controller status |

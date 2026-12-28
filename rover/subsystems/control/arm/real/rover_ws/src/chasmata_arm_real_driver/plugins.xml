@@ -4,7 +4,7 @@
          type="chasmata_arm_real_driver::ArmHardwareInterface"
          base_class_type="hardware_interface::SystemInterface">
     <description>
-      ARM hardware interface for ros2_control, using CAN communication
+      Arm hardware interface for ros2_control, using CAN communication
       via nobleo_socketcan_bridge
     </description>
   </class>

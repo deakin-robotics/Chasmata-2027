@@ -3,7 +3,7 @@
 <package format="3">
   <name>chasmata_arm_real_driver</name>
   <version>0.0.1</version>
-  <description>ARM hardware interface for ros2_control with CAN communication</description>
+  <description>Arm hardware interface for ros2_control with CAN communication</description>
   <maintainer email="your.email@deakin.edu.au">Your Name</maintainer>
   <license>Apache-2.0</license>
 

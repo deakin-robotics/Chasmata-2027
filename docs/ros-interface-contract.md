@@ -305,7 +305,7 @@ buttons: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 Rover maps each nonzero Arm axis to a velocity setpoint up to 0.5 rad/s. The
 mock driver integrates the latest setpoint at its 10 Hz state update.
 
-### Mock ARM joint commands
+### Mock arm joint commands
 
 ```yaml
 topic: /arm/driver/joint_commands
@@ -334,7 +334,7 @@ behavior:
     yaw_joint: [-95, 185]
     pitch_joint: [-5, 215]
     roll_joint: [-185, 185]
-purpose: Combined per-joint position targets and velocity setpoints for the mock ARM driver.
+purpose: Combined per-joint position targets and velocity setpoints for the mock arm driver.
 ```
 
 Example message:
@@ -346,10 +346,10 @@ velocity_joint_names: [yaw_joint, pitch_joint]
 velocities: [0.2, 0.0]
 ```
 
-The Rover mock ARM backend publishes trajectory position targets and manual or
+The Rover mock arm backend publishes trajectory position targets and manual or
 unlocked-wrist velocity setpoints together. The driver applies configured
 position and velocity limits and reports simulated positions on
-`/arm/telemetry/joint_states`. The real ARM backend uses `/arm/direct_drive`
+`/arm/telemetry/joint_states`. The real arm backend uses `/arm/direct_drive`
 and the gated trajectory action instead of this mock-driver command topic.
 
 ### Real arm direct-drive command
@@ -357,7 +357,7 @@ and the gated trajectory action instead of this mock-driver command topic.
 ```yaml
 topic: /arm/direct_drive
 type: chasmata_arm_real_driver/msg/DirectDrive
-publisher: Rover Control real ARM backend
+publisher: Rover Control real arm backend
 subscriber: chasmata_arm_real_driver ArmHardwareInterface
 contract:
   id: {type: uint32, meaning: configured_motor_CAN_ID}
@@ -368,7 +368,7 @@ behavior:
   publish_rate_hz: 20
   speed_limit: configured_per_joint_max_velocity
   request_id: acknowledged_in_arm_control_status
-purpose: Sends the real ARM backend's per-motor manual command to the driver.
+purpose: Sends the real arm backend's per-motor manual command to the driver.
 ```
 
 ### Real arm control lease
@@ -376,14 +376,14 @@ purpose: Sends the real ARM backend's per-motor manual command to the driver.
 ```yaml
 topic: /arm/control/lease
 type: std_msgs/msg/UInt64
-publisher: Rover Control real ARM backend
+publisher: Rover Control real arm backend
 subscriber: chasmata_arm_real_driver ArmHardwareInterface
 contract:
   data: {type: uint64, meaning: current_arm_ownership_token}
 behavior:
   publish_while_arm_control_is_owned: true
   driver_lease_timeout_ms: 250
-purpose: Keeps the real ARM driver's current Rover-owned control session active.
+purpose: Keeps the real arm driver's current Rover-owned control session active.
 ```
 
 ### Real arm driver status
@@ -392,13 +392,13 @@ purpose: Keeps the real ARM driver's current Rover-owned control session active.
 topic: /arm/control/status
 type: shared_telemetry_interfaces/msg/ArmControlStatus
 publisher: chasmata_arm_real_driver ArmHardwareInterface
-subscriber: Rover Control real ARM backend
+subscriber: Rover Control real arm backend
 contract: ArmControlStatus message fields.
 behavior:
   publish_each_control_cycle: true
   publish_on_state_change: true
   used_for: [readiness, feedback_freshness, ownership_confirmation, command_acknowledgement]
-purpose: Reports whether the real ARM driver is ready and which commands it accepted.
+purpose: Reports whether the real arm driver is ready and which commands it accepted.
 ```
 
 ### Arm orientation lock
@@ -429,7 +429,7 @@ data: true
 ```yaml
 topic: /arm/ik/position_mode
 type: std_msgs/msg/UInt8
-publisher: Rover Control ARM backend
+publisher: Rover Control arm backend
 subscriber: Base-station MoveIt bridge
 contract:
   data: {type: uint8, enum: [0, 1, 2]}
@@ -545,7 +545,7 @@ behavior:
   publish_rate_hz: 1
   publish_immediately_on_fault_or_safety_change: true
   fields_include_validity_and_age: true
-purpose: Complete ARM health telemetry for monitoring, ECAM inputs, and recovery.
+purpose: Complete arm health telemetry for monitoring, ECAM inputs, and recovery.
 ```
 
 ### Arm GUI telemetry
@@ -560,10 +560,10 @@ behavior:
   publish_while_high_rate_enabled: true
   maximum_publish_rate_hz: 10
   unavailable_fields: {valid: false, values: not_used_as_measurements}
-purpose: Provides detailed ARM motor, command, and control telemetry on page demand.
+purpose: Provides detailed arm motor, command, and control telemetry on page demand.
 ```
 
-### ARM high-rate telemetry demand
+### Arm high-rate telemetry demand
 
 ```yaml
 topic: /arm/telemetry/high_rate_request
@@ -579,7 +579,7 @@ behavior:
   inactive: ARM_detail_page_is_closed
   client_expiry_seconds: 3
   rover_aggregation: enabled_if_any_unexpired_client_is_active
-purpose: Lets Rover enable detailed ARM telemetry while an ARM detail page is displayed.
+purpose: Lets Rover enable detailed arm telemetry while an ARM detail page is displayed.
 ```
 
 ```yaml
