@@ -1,6 +1,7 @@
 #pragma once
 #include <map>
-#include <array>
+#include <string>
+#include <vector>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -27,16 +28,39 @@ private:
   void publish_telemetry(bool rover_update = false);
   void on_fault(const std::shared_ptr<srv::SetFault::Request> request,
     std::shared_ptr<srv::SetFault::Response> response);
+  struct JointLimit
+  {
+    double lower;
+    double upper;
+    double max_velocity;
+    uint32_t can_id;
+  };
+  std::vector<std::string> joint_names_;
+  std::map<std::string, JointLimit> limits_;
   std::map<std::string, double> positions_;
   std::map<std::string, double> velocity_commands_;
-  std::array<std::uint8_t, 6> faults_{};
-  std::array<double, 6> velocities_{}, accelerations_{};
+  std::vector<std::uint8_t> faults_;
+  std::vector<double> velocities_, accelerations_;
   sensor_msgs::msg::JointState joint_commands_;
   sensor_msgs::msg::JointState joint_state_;
   std::chrono::steady_clock::time_point last_state_{}, last_rover_publish_{};
   std::chrono::steady_clock::time_point last_command_{};
   std::chrono::steady_clock::time_point last_position_command_{};
   std::chrono::steady_clock::time_point last_velocity_command_{};
+  std::chrono::milliseconds state_period_{100};
+  std::chrono::milliseconds rover_telemetry_period_{1000};
+  std::chrono::milliseconds velocity_command_timeout_{500};
+  std::chrono::milliseconds feedback_freshness_timeout_{500};
+  std::vector<double> initial_positions_;
+  double motor_temperature_base_c_{30.0};
+  double motor_temperature_step_c_{1.0};
+  double bus_voltage_{24.0};
+  double torque_bias_{0.15};
+  double torque_position_gain_{0.35};
+  double torque_acceleration_gain_{0.4};
+  double torque_velocity_gain_{0.6};
+  double current_scale_{2.0};
+  double bus_current_factor_{0.8};
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr state_pub_;
   rclcpp::Publisher<rover_arm_interfaces::msg::ArmTelemetry>::SharedPtr rover_pub_, gui_pub_;
   rclcpp::Publisher<shared_telemetry_interfaces::msg::ArmControlStatus>::SharedPtr status_pub_;
