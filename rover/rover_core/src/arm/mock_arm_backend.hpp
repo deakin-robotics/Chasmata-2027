@@ -45,6 +45,9 @@ private:
   std::mutex joints_mutex_;
   std::map<std::string, double> positions_;
   std::map<std::string, double> velocities_;
+  std::map<std::string, double> accelerations_;
+  bool acceleration_available_{false};
+  bool previous_velocity_available_{false};
   uint64_t joint_state_revision_{0};
   std::chrono::steady_clock::time_point joint_state_time_{};
   std::mutex status_mutex_;

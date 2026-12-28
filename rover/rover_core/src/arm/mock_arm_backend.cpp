@@ -65,12 +65,19 @@ void MockArmBackend::on_joint_state(const sensor_msgs::msg::JointState & message
       !std::isfinite(message.position[i]) || (!message.velocity.empty() && !std::isfinite(message.velocity[i]))) return;
   }
   std::lock_guard<std::mutex> lock(joints_mutex_);
+  const auto received_at = std::chrono::steady_clock::now();
+  const double dt = std::chrono::duration<double>(received_at - joint_state_time_).count();
+  acceleration_available_ = previous_velocity_available_ && !message.velocity.empty() && dt > 0.0;
   for (size_t i = 0; i < message.name.size(); ++i) {
     positions_[message.name[i]] = message.position[i];
+    if (acceleration_available_) {
+      accelerations_[message.name[i]] = (message.velocity[i] - velocities_[message.name[i]]) / dt;
+    }
     velocities_[message.name[i]] = message.velocity.empty() ? 0.0 : message.velocity[i];
   }
+  previous_velocity_available_ = !message.velocity.empty();
   ++joint_state_revision_;
-  joint_state_time_ = std::chrono::steady_clock::now();
+  joint_state_time_ = received_at;
 }
 void MockArmBackend::on_control_status(const shared_telemetry_interfaces::msg::ArmControlStatus & status)
 {

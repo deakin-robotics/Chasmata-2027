@@ -172,6 +172,43 @@ TEST_F(ArmBackendSelection, MockTrajectoryRunsIndependentlyOfFeedbackAndReportsD
   EXPECT_TRUE(std::any_of(published_base_positions.begin(), published_base_positions.end(),
     [final_actual_base](double position) { return std::abs(position - final_actual_base) < 1e-9; }));
 
+  control_msgs::msg::JointTolerance acceleration_tolerance;
+  acceleration_tolerance.name = "base_joint";
+  acceleration_tolerance.acceleration = 0.1;
+  goal.path_tolerance.push_back(acceleration_tolerance);
+  goal.goal_tolerance.push_back(acceleration_tolerance);
+  auto matching_acceleration = action->async_send_goal(goal);
+  ASSERT_TRUE(spin_until([&] { return matching_acceleration.wait_for(0s) == std::future_status::ready; }, 2s));
+  auto matching_handle = matching_acceleration.get();
+  ASSERT_NE(matching_handle, nullptr);
+  auto matching_result = action->async_get_result(matching_handle);
+  ASSERT_TRUE(spin_until([&] { return matching_result.wait_for(0s) == std::future_status::ready; }, 2s));
+  EXPECT_EQ(matching_result.get().code, rclcpp_action::ResultCode::SUCCEEDED);
+
+  goal.trajectory.points[0].accelerations = {1.0, 0.0, 0.0};
+  auto acceleration_fault = action->async_send_goal(goal);
+  ASSERT_TRUE(spin_until([&] { return acceleration_fault.wait_for(0s) == std::future_status::ready; }, 2s));
+  auto acceleration_handle = acceleration_fault.get();
+  ASSERT_NE(acceleration_handle, nullptr);
+  auto acceleration_result = action->async_get_result(acceleration_handle);
+  ASSERT_TRUE(spin_until([&] { return acceleration_result.wait_for(0s) == std::future_status::ready; }, 2s));
+  const auto acceleration_failure = acceleration_result.get();
+  EXPECT_EQ(acceleration_failure.code, rclcpp_action::ResultCode::ABORTED);
+  EXPECT_EQ(acceleration_failure.result->error_code, Trajectory::Result::PATH_TOLERANCE_VIOLATED);
+  goal.path_tolerance.clear();
+  goal.goal_time_tolerance.nanosec = 100000000;
+  auto final_acceleration_fault = action->async_send_goal(goal);
+  ASSERT_TRUE(spin_until([&] { return final_acceleration_fault.wait_for(0s) == std::future_status::ready; }, 2s));
+  auto final_acceleration_handle = final_acceleration_fault.get();
+  ASSERT_NE(final_acceleration_handle, nullptr);
+  auto final_acceleration_result = action->async_get_result(final_acceleration_handle);
+  ASSERT_TRUE(spin_until([&] { return final_acceleration_result.wait_for(0s) == std::future_status::ready; }, 2s));
+  const auto final_acceleration_failure = final_acceleration_result.get();
+  EXPECT_EQ(final_acceleration_failure.code, rclcpp_action::ResultCode::ABORTED);
+  EXPECT_EQ(final_acceleration_failure.result->error_code, Trajectory::Result::GOAL_TOLERANCE_VIOLATED);
+  goal.goal_tolerance.clear();
+  goal.trajectory.points[0].accelerations.clear();
+
   force_path_violation = true;
   auto path_faulted = action->async_send_goal(goal);
   ASSERT_TRUE(spin_until([&] { return path_faulted.wait_for(0s) == std::future_status::ready; }, 2s));

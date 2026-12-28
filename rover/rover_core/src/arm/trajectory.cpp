@@ -249,7 +249,8 @@ void MockArmBackend::execute_trajectory(const std::shared_ptr<GoalHandleTrajecto
         if (next_command_time <= now) next_command_time = now + command_period;
       }
 
-      std::map<std::string, double> actual_positions, actual_velocities;
+      std::map<std::string, double> actual_positions, actual_velocities, actual_accelerations;
+      bool acceleration_available = false;
       std::chrono::steady_clock::time_point feedback_time;
       uint64_t feedback_revision = checked_revision;
       {
@@ -257,6 +258,8 @@ void MockArmBackend::execute_trajectory(const std::shared_ptr<GoalHandleTrajecto
         if (joint_state_revision_ > checked_revision) {
           actual_positions = positions_;
           actual_velocities = velocities_;
+          actual_accelerations = accelerations_;
+          acceleration_available = acceleration_available_;
           feedback_time = joint_state_time_;
           feedback_revision = joint_state_revision_;
         }
@@ -292,7 +295,8 @@ void MockArmBackend::execute_trajectory(const std::shared_ptr<GoalHandleTrajecto
           feedback->actual.velocities.push_back(actual_velocity);
           if ((position_limit >= 0.0 && std::abs(actual - desired_positions.at(name)) > position_limit) ||
             (velocity_limit >= 0.0 && std::abs(actual_velocity - desired_velocities.at(name)) > velocity_limit) ||
-            (acceleration_limit >= 0.0 && std::abs(desired_acceleration) > acceleration_limit)) path_violation = true;
+            (acceleration_limit >= 0.0 && acceleration_available &&
+            std::abs(actual_accelerations.at(name) - desired_acceleration) > acceleration_limit)) path_violation = true;
         }
         if (path_violation) {
           abort(goal_handle, FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED,
@@ -344,7 +348,8 @@ void MockArmBackend::execute_trajectory(const std::shared_ptr<GoalHandleTrajecto
         const double desired_acceleration = final_point.accelerations.empty() ? 0.0 : final_point.accelerations[index];
         if ((position_limit >= 0.0 && std::abs(positions_.at(names[index]) - final_point.positions[index]) > position_limit) ||
           (velocity_limit >= 0.0 && std::abs(velocities_.at(names[index]) - desired_velocity) > velocity_limit) ||
-          (acceleration_limit >= 0.0 && std::abs(desired_acceleration) > acceleration_limit)) {
+          (acceleration_limit >= 0.0 && (!acceleration_available_ ||
+          std::abs(accelerations_.at(names[index]) - desired_acceleration) > acceleration_limit))) {
           goal_reached = false;
           break;
         }
