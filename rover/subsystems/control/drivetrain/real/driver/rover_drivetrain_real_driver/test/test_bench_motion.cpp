@@ -297,6 +297,14 @@ void testTemperatureAndCurrentUseExistingBusWhileMoving()
   CHECK(reads_by_address[0x0096] > moving_temp_before ||
     reads_by_address[0x00B6] > moving_current_before);
   auto observer = std::make_shared<rclcpp::Node>("bench_demand_observer");
+  rover_drivetrain_interfaces::msg::DrivetrainTelemetry latest_live;
+  bool got_live = false;
+  auto telemetry_sub = observer->create_subscription<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>(
+    "/drivetrain/telemetry/gui", 10,
+    [&](const rover_drivetrain_interfaces::msg::DrivetrainTelemetry & message) {
+      latest_live = message;
+      got_live = true;
+    });
   executor->add_node(observer);
   auto live = observer->create_publisher<std_msgs::msg::Bool>("/drivetrain/driver/high_rate_enabled", 10);
   std_msgs::msg::Bool demand; demand.data = true;
@@ -305,8 +313,27 @@ void testTemperatureAndCurrentUseExistingBusWhileMoving()
     live->publish(demand); executor->spin_some();
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     CHECK(cycle(hw) == ReturnType::OK);
+    executor->spin_some();
   }
   CHECK(reads_by_address[0x0096] + reads_by_address[0x00B6] >= before_live + 3);
+  const auto oldest_speed_age = [&latest_live] {
+    std::uint32_t age = 0;
+    for (const auto & wheel : latest_live.wheels) age = std::max(age, wheel.measured_speed_age_ms);
+    return age;
+  };
+  const auto age_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  while ((!got_live || !latest_live.wheel_states_valid || oldest_speed_age() == 0) &&
+    std::chrono::steady_clock::now() < age_deadline)
+  {
+    live->publish(demand); executor->spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK(cycle(hw) == ReturnType::OK);
+    executor->spin_some();
+  }
+  CHECK(got_live && latest_live.wheel_states_valid);
+  const auto oldest_speed_age_ms = oldest_speed_age();
+  CHECK(oldest_speed_age_ms > 0);
+  CHECK(latest_live.wheel_states_age_ms == oldest_speed_age_ms);
   executor->remove_node(observer);
   CHECK(hw.on_deactivate(lifecycle_state) == CallbackReturn::SUCCESS);
 }

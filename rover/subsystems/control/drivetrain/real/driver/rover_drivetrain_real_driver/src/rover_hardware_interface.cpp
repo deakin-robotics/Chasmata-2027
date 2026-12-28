@@ -180,6 +180,7 @@ void RoverHardwareInterface::publishTelemetry(bool immediate)
     if (message.linear_command_valid) message.linear_command = telemetry_linear_command_;
   }
   bool all_speeds_valid = true;
+  std::uint32_t oldest_speed_age_ms = 0;
   message.wheel_states.header.stamp = message.stamp;
   message.commands.header.stamp = message.stamp;
   for (std::size_t i = 0; i < WHEEL_COUNT; ++i) {
@@ -193,6 +194,7 @@ void RoverHardwareInterface::publishTelemetry(bool immediate)
     wheel.address = wheels_[i].slave_id;
     wheel.measured_speed_valid = speed_valid;
     wheel.measured_speed_age_ms = age_ms(raw_speed_state_ns_[i]);
+    if (speed_valid) oldest_speed_age_ms = std::max(oldest_speed_age_ms, wheel.measured_speed_age_ms);
     wheel.measured_speed_rad_s = speed_valid ? worker_velocities_[i] :
       std::numeric_limits<double>::quiet_NaN();
     wheel.measured_raw_speed_valid = speed_valid;
@@ -222,7 +224,7 @@ void RoverHardwareInterface::publishTelemetry(bool immediate)
     message.wheels.push_back(std::move(wheel));
   }
   message.wheel_states_valid = all_speeds_valid;
-  message.wheel_states_age_ms = all_speeds_valid ? 0U : std::numeric_limits<std::uint32_t>::max();
+  message.wheel_states_age_ms = all_speeds_valid ? oldest_speed_age_ms : std::numeric_limits<std::uint32_t>::max();
   if (!all_speeds_valid) message.wheel_states = sensor_msgs::msg::JointState{};
   message.commands_valid = std::all_of(telemetry_commands_valid_.begin(), telemetry_commands_valid_.end(), [](bool v) { return v; });
   message.commands_age_ms = message.commands_valid ? age_ms(last_command_ns) : std::numeric_limits<std::uint32_t>::max();
