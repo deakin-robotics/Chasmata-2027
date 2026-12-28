@@ -147,7 +147,7 @@ void MockArmBackend::execute_trajectory(const std::shared_ptr<GoalHandleTrajecto
     abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL, "goal_time_tolerance must be non-negative.");
     return;
   }
-  if (goal_time == 0.0) goal_time = 1.0;
+  if (goal_time == 0.0) goal_time = 3.0;
 
   const auto initial_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
   auto check_driver = [this](std::string & reason) {

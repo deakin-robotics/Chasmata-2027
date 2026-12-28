@@ -2,25 +2,25 @@
 
 ROS 2 Jazzy arm hardware plugin for six joints via `/socketcan_bridge/tx` and `/socketcan_bridge/rx`. The SocketCAN transport is the upstream `nobleo_socketcan_bridge` package; it has not been modified. The USB mock bridge is a separate simulator transport.
 
-**Start with [hardware commissioning](../../../docs/hardware-commissioning.md).** The default URDF disables motion. Motor/controller firmware, CAN units, folded references, physical support/brakes and motor-side loss-of-communication behavior must be verified before enabling a bench profile. A software stop cannot prevent collapse after loss of torque or CAN communication.
+**Start with [hardware commissioning](../../../../docs/hardware-commissioning.md).** The default URDF disables motion. Motor/controller firmware, CAN units, folded references, physical support/brakes and motor-side loss-of-communication behavior must be verified before enabling a bench profile. A software stop cannot prevent collapse after loss of torque or CAN communication.
 
 ## Hardware reference and items on hold
 
 The legacy rover controller addresses joints in this order, which matches the current URDF: base `0x01`, shoulder `0x02`, elbow `0x03`, yaw `0x04`, pitch `0x05`, roll `0x06`. Its end-effector commands use `0x07`. These are historical software assignments, not a measurement of the devices currently connected. The legacy launch selected `can1`, and its startup script set that interface to 1 Mbit/s. The current URDF names `can0`; verify the actual adapter name and bitrate before connecting to the physical bus. The arm plugin's `can_interface` parameter does not configure the SocketCAN bridge.
 
-The shipped URDF uses the historical 1:1 conversion. To discover addresses, review gear ratios, and map the assembled folded arm into ROS coordinates, run `ros2 run chasmata_arm_real_driver configure_arm_motors ~/arm-setup --interface can0` after building and sourcing the package. [Motor setup and folded calibration](../../../docs/hardware-commissioning.md#configure-the-six-arm-motors)
+The shipped URDF uses the historical 1:1 conversion. To discover addresses, review gear ratios, and map the assembled folded arm into ROS coordinates, run `ros2 run chasmata_arm_real_driver configure_arm_motors ~/arm-setup --interface can0` after building and sourcing the package. [Motor setup and folded calibration](../../../../docs/hardware-commissioning.md#configure-the-six-arm-motors)
 
-The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + GDZ34, and GIM4305-10 + GDZ34. **Physical motion testing remains on hold** until the per-joint model and CAN ID assignment, firmware and command units, encoder direction and folded readings, motor-side communication watchdog, brake or mechanical support, current limits, and independent stop are confirmed. The legacy code does not establish those facts. Record the measurements in a reviewed bench profile and follow the [commissioning procedure](../../../docs/hardware-commissioning.md) before enabling motion.
+The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + GDZ34, and GIM4305-10 + GDZ34. **Physical motion testing remains on hold** until the per-joint model and CAN ID assignment, firmware and command units, encoder direction and folded readings, motor-side communication watchdog, brake or mechanical support, current limits, and independent stop are confirmed. The legacy code does not establish those facts. Record the measurements in a reviewed bench profile and follow the [commissioning procedure](../../../../docs/hardware-commissioning.md) before enabling motion.
 
 ## Operating contract
 
 - Startup uses measured joint positions. It never commands an assumed zero or automatically homes the folded arm.
 - `/estop` must be continuously published by the safety authority, including `false` when clear. A clear state expires after 500 ms.
-- Faults latch. Restored feedback or a new motion command cannot clear the latch.
+- Initial startup requires 500 ms of healthy encoder and motor feedback, a live clear E-stop and stationary joints. A stop asserted before the first clear heartbeat blocks startup without requiring rearm.
 - `/arm/rearm` requires an enabled commissioning profile, a clear live E-stop, 500 ms of healthy feedback, stationary joints and no active trajectory.
-- Direct position and speed commands require refresh within 250 ms. Stream at least 10 Hz. Silence stops and latches the arm. Rover Control also refreshes a tokened ownership lease; losing it for 500 ms inhibits and latches the arm, including during locked trajectories.
-- Rover Control requests a measured-position ownership handoff for normal mode changes. In unlocked Position, direct wrist commands may run alongside proximal trajectories; locked Position reserves all joints for trajectories. Fault recovery remains explicit.
-- Missing encoder or motor status, reported motor faults, invalid feedback and measured overspeed inhibit all joints. After encoder loss, previous turn references are discarded because the arm could have moved while disconnected.
+- Stream direct commands at least 10 Hz. Speed expires after 250 ms and position after 500 ms; expiry clears the direct commands and stops motion. Rover Control also refreshes a tokened ownership lease. Losing it for 500 ms latches an inhibit unless commands were already cleared by a recoverable stop, in which case ownership is revoked without a latch.
+- Rover Control requests a measured-position ownership handoff for normal mode changes. In unlocked Position, direct wrist commands may run alongside proximal trajectories; locked Position reserves all joints for trajectories.
+- Missing feedback, reported motor faults, CAN errors and overspeed stop commands. Fresh healthy feedback permits a new command. Wrapped-encoder turn tracking retains the previous reference and assumes the closest equivalent turn after a gap; physically verify it because the arm may have moved during that gap.
 - With a generated setup profile, `/arm/confirm_folded_pose` captures measured multi-turn counts for all joints at the supported folded pose with E-stop asserted. With a legacy profile it resolves ambiguous wrapped encoder turns.
 - `/arm/set_home` is removed. It previously reset local state without verifying a motor acknowledgement. Folded confirmation does not redefine the encoder origin.
 - Position setpoints are slew-limited by the URDF velocity. This is not a replacement for hardware speed/current limits or collision avoidance.
@@ -46,7 +46,7 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 
 `direct_ready` reports readiness for direct control separately from the trajectory-related `motion_inhibited` flag. The status arrays share joint order; direct request IDs are nonzero only while the corresponding accepted speed command is fresh.
 
-Direct modes: `CONTROLLER=0` releases direct control and latches inhibition; `POSITION=1` commands an absolute angle in degrees; `SPEED=2` commands speed in RPM. All configured joints must be healthy; a secured single-motor test requires a matching one-joint URDF and controller profile, rather than synthetic feedback for disconnected joints.
+Direct modes: `CONTROLLER=0` releases direct control; `POSITION=1` commands the nearest equivalent angle in degrees modulo 360; `SPEED=2` commands speed in RPM. All configured joints must be healthy; a secured single-motor test requires a matching one-joint URDF and controller profile, rather than synthetic feedback for disconnected joints.
 
 ## Container and build
 
@@ -166,7 +166,7 @@ After motor identification, launch with the generated profile and the shipped si
 ros2 launch chasmata_arm_real_driver arm_control.launch.py urdf:="$HOME/arm-setup/arm.urdf"
 ```
 
-Physically fold and support the arm, assert E-stop, then call `/arm/confirm_folded_pose`. All six joints must provide healthy feedback. The profile starts with motion disabled. For later motion tests, review the physical path and supply bounded trajectories from the measured pose. [Commissioning procedure](../../../docs/hardware-commissioning.md#configure-the-six-arm-motors)
+Physically fold and support the arm, assert E-stop, then call `/arm/confirm_folded_pose`. All six joints must provide healthy feedback. The profile starts with motion disabled. For later motion tests, review the physical path and supply bounded trajectories from the measured pose. [Commissioning procedure](../../../../docs/hardware-commissioning.md#configure-the-six-arm-motors)
 
 ## Start one transport
 
@@ -228,25 +228,25 @@ ros2 topic echo /motor_stat_1
 ros2 topic echo /motor_stat_2
 ```
 
-Confirm the CAN ID, measured position, stationary velocity and absence of motor faults. An encoder outside the configured window causes inhibition: correct the calibration/window, not the fault checks. Status explains why motion is inhibited.
+Confirm the CAN ID, measured position, stationary velocity and absence of motor faults. A position outside the controller window blocks trajectories; direct control can move beyond the window, so verify the physical path and calibration. Status explains why motion is inhibited.
 
 ## E-stop authority and rearm
 
 For physical testing, connect a live authority that publishes the **actual** stop state continuously on `/estop`, at least 10 Hz. Use exactly one publisher. A command-line publisher of `false` cannot sense an external stop button and must not substitute for that authority.
 
-For an isolated mock test only, simulate the authority in its own terminal:
+For an isolated mock test only, the arm launch accepts `bench_test:=true` to publish a simulated clear E-stop and basestation heartbeat. Alternatively simulate the E-stop authority in its own terminal:
 
 ```bash
 ros2 topic pub --rate 10 /estop std_msgs/msg/Bool '{data: false}'
 ```
 
-After motion is enabled in the selected profile, feedback is healthy for at least 500 ms, the joint is stationary and no trajectory is active/canceling:
+After a latched E-stop, ownership lease loss, or lifecycle shutdown, restore the clear heartbeat and healthy feedback for at least 500 ms, make the joints stationary and cancel any trajectory, then call:
 
 ```bash
 ros2 service call /arm/rearm std_srvs/srv/Trigger '{}'
 ```
 
-Require `success: true`. Rearm captures the measured pose and waits for a new command; it does not move the joint by itself. A rejected rearm includes the reason. The driver starts inhibited after every restart. Successful rearm revokes previous ownership and its token; select a mode again before motion.
+Require `success: true`. Rearm captures the measured pose and waits for a new command; it does not move the joint by itself. Successful rearm revokes previous ownership and its token; select a mode again before motion. On an initial healthy startup, rearm is not required.
 
 ## Command motion
 
@@ -254,7 +254,7 @@ Choose either trajectories or direct control. The examples below are for the sin
 
 ### Small trajectory
 
-Start Rover Control with the real arm backend and a compatible Manual speed configuration. After rearm, request Position and wait for confirmed Position. For the default example window, **only if the measured start is near 0 rad and the path to 0.02 rad is clear**, this requests a 0.02 rad target over two seconds:
+Start Rover Control with the real arm backend and a compatible Manual speed configuration. Once startup checks pass and any latched fault is rearmed, request Position and wait for confirmed Position. For the default example window, **only if the measured start is near 0 rad and the path to 0.02 rad is clear**, this requests a 0.02 rad target over two seconds:
 
 ```bash
 ros2 action send_goal /arm_controller/follow_joint_trajectory \
@@ -267,7 +267,7 @@ Replace the target with a reviewed value near the measured position when using a
 
 ### Streamed direct control
 
-Direct control bypasses the trajectory action and selects a motor by CAN ID. Use it for a secured, closely observed bench check. First confirm that the matching profile has motion enabled, fresh healthy feedback is present, the live clear E-stop heartbeat is running, and `/arm/rearm` returned success. There must be no active trajectory. Commands must be refreshed at least 10 Hz; each new message renews a 250 ms lease.
+Direct control bypasses the trajectory action and selects a motor by CAN ID. Use it for a secured, closely observed bench check. Confirm motion is enabled in the matching profile, feedback and the live clear E-stop are healthy, and any latched fault has been rearmed. Stream commands at least 10 Hz. Rover can use direct wrist control during an unlocked trajectory.
 
 For a standalone secured driver test without Rover Control, start a lease publisher
 with a fresh nonzero token in a separate terminal, then acquire Manual ownership.
@@ -279,8 +279,9 @@ ros2 topic pub --rate 10 /arm/control/lease std_msgs/msg/UInt64 '{data: 42}'
 ros2 service call /arm/control/handoff chasmata_arm_real_driver/srv/ArmHandoff '{mode: 1, request_id: 42}'
 ```
 
-Keep the lease publisher running throughout the test; stopping it inhibits and
-latches the arm after 500 ms unless accepted direct commands refresh the lease.
+Keep the lease publisher running throughout the test. If it expires after a
+recoverable stop, ownership is revoked and must be acquired again. Otherwise
+lease expiry latches the arm unless accepted direct commands refresh it.
 
 `mode: 2` commands speed in RPM. This example streams `0.1 RPM` to CAN ID `1` (`base_joint` in the supplied bench profile):
 
@@ -294,13 +295,13 @@ Here `0.1 RPM` is approximately `0.01047 rad/s`. A speed command continues movin
 `mode: 1` commands an **absolute position in degrees**. It does not mean “move this many degrees from the current position.” This streams a target of one degree for CAN ID 1:
 
 ```bash
-ros2 topic pub --rate 10 /arm/direct_drive chasmata_arm_real_driver/msg/DirectDrive \\
+ros2 topic pub --rate 10 /arm/direct_drive chasmata_arm_real_driver/msg/DirectDrive \
   '{id: 1, mode: 1, value: 1.0, request_id: 42}'
 ```
 
-The driver rejects targets outside that joint's position limits. Direct position and speed both need continued streaming, even when the desired target or speed is unchanged. `mode: 0` releases direct control; release latches inhibition so an old trajectory target cannot resume.
+Direct position takes the shortest turn to the equivalent target and can move beyond the URDF position window. Direct speed can also cross that window. Trajectories remain restricted to their configured controller range. Direct position and speed need continued streaming; `mode: 0` clears direct control without latching a fault.
 
-Stop the publisher with Ctrl+C: after 250 ms without a command the driver clears direct control and latches inhibition. For an operator stop use the live E-stop authority and independent stop as appropriate. If the lease expires or `mode: 0` is sent, the driver latches inhibition and requires rearm. For a normal mode change, Rover Control sends neutral commands and requests an ownership handoff before the lease expires; it does not call rearm.
+After a direct publisher stops, the driver clears direct commands after 250 ms for speed or 500 ms for position. A fresh command can resume direct control while ownership remains valid. After a recoverable stop, an expired ownership lease revokes the token; acquire ownership again before sending a fresh command. For an operator stop use the live E-stop authority and independent stop as appropriate.
 
 ### Inspect raw CAN traffic
 
@@ -316,15 +317,13 @@ Arm requests use each motor's CAN ID (`0x01`–`0x06`) and status request bytes 
 
 Generated profiles use `A3` multi-turn counts for joint position and `A4` for speed. The following wrapped-angle procedure applies to legacy profiles. Their `A4` feedback reports a wrapped encoder angle. If more than one revolution value fits the limits, a wrapped angle alone cannot identify the physical turn. The legacy driver path can establish an initial turn reference when the configured range and sample identify one unique position.
 
-If feedback is lost for more than 250 ms, the driver latches inhibition and discards the previous turn reference because the arm may have moved while disconnected. Restored CAN feedback alone cannot resolve that ambiguity. After physically supporting and confirming the arm at its calibrated folded pose, configure that joint's measured `<joint_name>_folded_reference_rad` in the URDF and follow the `/arm/confirm_folded_pose` procedure above. That service requires asserted E-stop, fresh stationary feedback, no active trajectory, and agreement with the configured reference; it resolves the encoder turn only and never commands a motor home operation.
+After feedback is lost for more than 250 ms, the driver stops commands. The legacy wrapped-encoder path retains its previous turn and chooses the nearest equivalent angle when feedback returns. Movement exceeding half a turn while disconnected can invalidate that estimate. Generated profiles retain their captured multi-turn origin and require fresh A3 and A4 feedback. Physically verify position before commanding motion. Use `/arm/confirm_folded_pose` with asserted E-stop and fresh stationary feedback when a turn reference needs physical confirmation.
 
 ### Fault and stop behavior
 
-The driver latches an arm wide inhibit if any configured joint has stale encoder or motor status (250 ms), a reported nonzero motor fault, an invalid/ambiguous encoder, measured overspeed, or if a CAN error frame arrives. It also latches on asserted, unknown or expired E-stop state (500 ms), expired direct command lease (250 ms), invalid controller target, direct control release, or lifecycle deactivation/error. Faults are reported in `/arm/control/status` and through the ECAM reporter singleton; complete status and motor data are assembled into `ArmTelemetry`. Raw motor status remains available on `/motor_stat_1` and `/motor_stat_2` for driver diagnostics.
+A stop asserted after the first clear E-stop heartbeat, an expired clear heartbeat, an ordinary ownership lease expiry, and lifecycle deactivation or error latch an inhibit. Lease expiry after a recoverable stop revokes ownership without latching. An E-stop already asserted before the first clear heartbeat blocks startup. Rearm is required after a latched fault.
 
-The status includes separate latched control, CAN and encoder fault flags. A later fault can set its flag even when another fault supplied the first `reason`; successful rearm clears the flags.
-
-When inhibited, the host requests zero speed and prevents new motion. This request cannot reach a motor over a failed CAN link and cannot guarantee support after loss of motor power or torque. On a gravity loaded arm, mechanical support and a verified motor side watchdog or brake are required. The driver does not automatically clear motor faults. After diagnosing the cause, physically verifying the arm's position and restoring healthy feedback and the live clear E-stop heartbeat, wait until the arm is stationary and no trajectory is active, call `/arm/rearm`, require success, and submit a new command. Reconnection does not resume the previous command. The software checks the status faults visible in the A4/AE protocol; it cannot detect unreported hardware or mechanical failures.
+Feedback or motor-status loss, a reported motor fault, a CAN error, and overspeed clear motion commands without latching. Fresh healthy feedback permits a new command. Invalid encoder frames are discarded; feedback then times out if valid frames do not return. Invalid trajectory targets hold the last valid position until the goal ends. Faults and status are reported through `/arm/control/status`, ECAM and driver telemetry. Brief transient ECAM alerts remain visible briefly after recovery so the reporter can publish them. A stop request cannot reach a motor over a failed CAN link or guarantee support after power loss; provide independent support and stopping arrangements.
 
 ## Stop, faults and recovery
 
@@ -334,11 +333,11 @@ Assert the stop through the single authority. For the mock CLI example, terminat
 ros2 topic pub --rate 10 /estop std_msgs/msg/Bool '{data: true}'
 ```
 
-Never leave competing clear/asserted publishers running. Missing authority for 500 ms also latches inhibition. A host stop request cannot cross a disconnected CAN bus or maintain torque through power loss; support a gravity-loaded mechanism throughout commissioning.
+Never leave competing clear/asserted publishers running. After the first clear heartbeat, missing authority for 500 ms latches inhibition. A host stop request cannot cross a disconnected CAN bus or maintain torque through power loss; support a gravity-loaded mechanism throughout commissioning.
 
-On a fault, stop command publishers, cancel outstanding trajectories through their action client, support the mechanism and inspect the reported reason. Fix the actual fault and verify position against a physical reference. Restore fresh feedback and the actual clear heartbeat, wait for a stationary joint and healthy dwell, then call `/arm/rearm` and issue a new command. Reconnection never resumes old motion. Motor fault clearing must follow the verified controller procedure; the driver does not clear faults automatically.
+On a fault, stop command publishers, cancel outstanding trajectories through their action client, support the mechanism and inspect the reported reason. Fix the actual fault and verify position against a physical reference. Restore fresh feedback and the actual clear heartbeat, wait for a stationary joint and healthy dwell, then rearm if the fault is latched and issue a new command. Reconnection never resumes old motion. Motor fault clearing must follow the verified controller procedure; the driver does not clear faults automatically.
 
-After feedback loss the driver discards turn references. For an ambiguous folded pose, configure measured `<joint_name>_folded_reference_rad` values as described in the commissioning guide. With the arm physically confirmed at that supported pose, E-stop asserted, fresh stationary feedback and no active trajectory:
+After feedback loss the driver retains turn references; physically check the actual turn before relying on it. For an ambiguous folded pose, configure measured `<joint_name>_folded_reference_rad` values as described in the commissioning guide. With the arm physically confirmed at that supported pose, E-stop asserted, fresh stationary feedback and no active trajectory:
 
 ```bash
 ros2 service call /arm/confirm_folded_pose std_srvs/srv/Trigger '{}'
@@ -364,10 +363,10 @@ colcon test-result --verbose
 | Rearm says motion disabled | Enable only the commissioned local URDF copy and restart the launch using that path. |
 | Rearm needs healthy feedback/E-stop | All configured joints must respond; confirm a single live authority and no motor faults. |
 | Position ambiguous/out of limits | Measured encoder coordinate, configured limits and physical turn reference; do not redefine zero automatically. |
-| Direct command ignored | Correct ID/mode, units, limits, successful rearm and no active trajectory. |
-| Motion stops after 250 ms | Direct commands must remain streamed at 10 Hz or faster. |
-| Interface errors/bus-off | Inspect `ip -details -statistics link show`; repair the bus, verify position, then explicitly rearm. |
+| Direct command ignored | Check ID, mode, units, ownership token, fresh feedback and any latched fault. |
+| Motion stops after 250 or 500 ms | Stream direct speed or position commands, respectively, at 10 Hz or faster. |
+| Interface errors/bus-off | Inspect `ip -details -statistics link show`; repair the bus, verify position and send a fresh command; rearm if a fault is latched. |
 
 For the first physical test, record the software commit, calibrated profile, motor/driver model and firmware, CAN ID, raw feedback, commanded/observed displacement, and actual stop behavior. Start with a secured single motor before progressing to a supported arm. Mock regression success does not close physical acceptance items.
 
-See the [requirements matrix](../../../docs/ARM_RTM.md), [original mock verification](../../../docs/mock-hardware-verification-handover.md), and [hardware commissioning procedure](../../../docs/hardware-commissioning.md) for evidence and remaining physical acceptance tests. The end effector has its own driver and is outside this plugin's fault handling.
+See the [requirements matrix](../../../../docs/ARM_RTM.md), [original mock verification](../../../../docs/mock-hardware-verification-handover.md), and [hardware commissioning procedure](../../../../docs/hardware-commissioning.md) for evidence and remaining physical acceptance tests. The end effector has its own driver and is outside this plugin's fault handling.

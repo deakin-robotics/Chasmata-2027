@@ -208,7 +208,7 @@ protected:
   }
 };
 TEST_F(DirectDriveTest, ReportsAcceptedDirectControlForEachConfiguredJoint) {
-  EXPECT_FALSE(status.direct_ready);
+  EXPECT_TRUE(status.direct_ready);
   ASSERT_TRUE(call(rearm));
   run(40ms);
   ASSERT_TRUE(status.direct_ready);
@@ -224,7 +224,7 @@ TEST_F(DirectDriveTest, ReportsAcceptedDirectControlForEachConfiguredJoint) {
   EXPECT_EQ(status.direct_request_ids[0], 42u);
   EXPECT_EQ(status.direct_request_ids[1], 42u);
   run(300ms);
-  EXPECT_FALSE(status.direct_ready);
+  EXPECT_TRUE(status.direct_ready);
   EXPECT_EQ(status.direct_request_ids[0], 0u);
   EXPECT_EQ(status.direct_request_ids[1], 0u);
 }
@@ -240,7 +240,7 @@ TEST_F(DirectDriveTest, HandoffRequiresHealthyRearmedAndStationaryArm) {
     while (future.wait_for(0s) != std::future_status::ready && std::chrono::steady_clock::now() < end) run(5ms);
     return future.wait_for(0s) == std::future_status::ready && future.get()->success;
   };
-  EXPECT_FALSE(transfer(Handoff::Request::POSITION_LOCKED));
+  ASSERT_TRUE(transfer(Handoff::Request::POSITION_LOCKED));
   ASSERT_TRUE(call(rearm));
   ASSERT_TRUE(transfer(Handoff::Request::POSITION_LOCKED));
   run(40ms);
@@ -282,6 +282,73 @@ TEST_F(DirectDriveTest, OnlyTheApprovedActiveTrajectoryCanReleaseTheHold) {
   EXPECT_FALSE(gate_goal(42, 42));
   EXPECT_TRUE(status.motion_inhibited);
 }
+TEST_F(DirectDriveTest, FeedbackLossRequiresANewTrajectoryGoal) {
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::POSITION_LOCKED));
+  action_msgs::msg::GoalStatusArray statuses;
+  action_msgs::msg::GoalStatus goal;
+  goal.status = action_msgs::msg::GoalStatus::STATUS_EXECUTING;
+  goal.goal_info.goal_id.uuid[0] = 42;
+  statuses.status_list.push_back(goal);
+  goals->publish(statuses); run(60ms);
+  ASSERT_TRUE(gate_goal(42));
+  send_feedback = false;
+  run(350ms);
+  stopped();
+  send_feedback = true;
+  run(100ms);
+  EXPECT_TRUE(status.feedback_fresh);
+  EXPECT_FALSE(gate_goal(42));
+  EXPECT_TRUE(status.motion_inhibited);
+  statuses.status_list.clear(); goals->publish(statuses); run(60ms);
+  goal.goal_info.goal_id.uuid[0] = 43;
+  statuses.status_list.push_back(goal); goals->publish(statuses); run(60ms);
+  ASSERT_TRUE(gate_goal(43));
+  EXPECT_FALSE(status.motion_inhibited);
+}
+
+TEST_F(DirectDriveTest, TransientCanErrorIsReportedAndClearsAfterRecovery) {
+  std::vector<std::string> codes;
+  auto alerts = hardware.node->create_subscription<shared_telemetry_interfaces::msg::EcamAlertSourceSnapshot>(
+      "/ecam/rover/reporters", rclcpp::QoS(10).reliable().transient_local(),
+      [&](const shared_telemetry_interfaces::msg::EcamAlertSourceSnapshot &msg) {
+        if (msg.source == "arm-faults") codes = msg.active_codes;
+      });
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL));
+  can_msgs::msg::Frame error;
+  error.is_error = true;
+  feedback->publish(error);
+  run(120ms);
+  EXPECT_NE(std::find(codes.begin(), codes.end(), "ARM_CAN_FAULT"), codes.end());
+  run(650ms);
+  EXPECT_EQ(std::find(codes.begin(), codes.end(), "ARM_CAN_FAULT"), codes.end());
+  EXPECT_TRUE(status.feedback_fresh);
+  EXPECT_FALSE(status.can_fault_latched);
+}
+TEST_F(DirectDriveTest, OverspeedAndLostFeedbackReachEcamAndClear) {
+  std::vector<std::string> codes;
+  auto alerts = hardware.node->create_subscription<shared_telemetry_interfaces::msg::EcamAlertSourceSnapshot>(
+      "/ecam/rover/reporters", rclcpp::QoS(10).reliable().transient_local(),
+      [&](const shared_telemetry_interfaces::msg::EcamAlertSourceSnapshot &msg) {
+        if (msg.source == "arm-faults") codes = msg.active_codes;
+      });
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL));
+  rpm100 = 2000;
+  run(150ms);
+  EXPECT_NE(std::find(codes.begin(), codes.end(), "ARM_CONTROL_FAULT"), codes.end());
+  rpm100 = 0;
+  run(350ms);
+  EXPECT_EQ(std::find(codes.begin(), codes.end(), "ARM_CONTROL_FAULT"), codes.end());
+  send_feedback = false;
+  run(400ms);
+  EXPECT_NE(std::find(codes.begin(), codes.end(), "ARM_CAN_FAULT"), codes.end());
+  EXPECT_NE(std::find(codes.begin(), codes.end(), "ARM_POSITION_SENSOR_INVALID"), codes.end());
+  send_feedback = true;
+  run(80ms);
+  EXPECT_NE(std::find(codes.begin(), codes.end(), "ARM_POSITION_SENSOR_INVALID"), codes.end());
+  run(270ms);
+  EXPECT_EQ(std::find(codes.begin(), codes.end(), "ARM_CAN_FAULT"), codes.end());
+  EXPECT_EQ(std::find(codes.begin(), codes.end(), "ARM_POSITION_SENSOR_INVALID"), codes.end());
+}
 TEST_F(DirectDriveTest, OwnershipChangesHoldMeasuredPoseInsteadOfOldControllerTarget) {
   using Handoff = chasmata_arm_real_driver::srv::ArmHandoff;
   ASSERT_TRUE(call(rearm));
@@ -291,14 +358,12 @@ TEST_F(DirectDriveTest, OwnershipChangesHoldMeasuredPoseInsteadOfOldControllerTa
                           Handoff::Request::MANUAL}) {
     angle += 100;
     run(80ms);
-    const double measured = angle * 6.283185307 / 16384.0;
     ASSERT_TRUE(handoff_mode(mode));
     run(80ms);
     const auto frame = latest();
-    ASSERT_EQ(frame.data[0], 0xC2);
-    const uint32_t raw = uint32_t(frame.data[1]) | (uint32_t(frame.data[2]) << 8) |
-                         (uint32_t(frame.data[3]) << 16) | (uint32_t(frame.data[4]) << 24);
-    EXPECT_NEAR(raw * 6.283185307 / 16384.0, measured, 2 * 6.283185307 / 16384.0);
+    ASSERT_EQ(frame.data[0], 0xC1);
+    EXPECT_EQ(frame.data[1], 0);
+    EXPECT_EQ(frame.data[2], 0);
     ASSERT_TRUE(interfaces[0].set_value(1.2));
   }
 }
@@ -339,7 +404,7 @@ TEST_F(DirectDriveTest, RearmRevokesThePreviousDirectControlToken) {
   ASSERT_EQ(future.wait_for(0s), std::future_status::ready);
   ASSERT_TRUE(future.get()->success);
   command(DirectDrive::SPEED, 5);
-  EXPECT_FALSE(status.direct_ready);
+  EXPECT_EQ(status.control_owner, 0u);
   ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL, 43));
   command(DirectDrive::SPEED, 5);  // Old token 42 is still rejected.
   EXPECT_EQ(status.direct_request_ids[0], 0u);
@@ -359,13 +424,36 @@ TEST_F(DirectDriveTest, OwnershipLeaseExpiryInhibitsEvenWithoutDirectCommands) {
   EXPECT_EQ(status.control_owner, 0u);
   EXPECT_NE(status.reason.find("ownership lease"), std::string::npos);
 }
-TEST_F(DirectDriveTest, StartupIsLatchedAtMeasuredFoldedPose) {
+TEST_F(DirectDriveTest, FeedbackLossThenLeaseExpiryRevokesOwnershipWithoutRearm) {
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL));
+  command(DirectDrive::SPEED, 5);
+  speed();
+  send_feedback = false;
+  run(320ms);
+  send_lease = false;
+  run(600ms);
+  send_feedback = true;
+  run(120ms);
+  EXPECT_FALSE(status.control_fault_latched);
+  EXPECT_EQ(status.control_owner, 0u);
+  stopped();
+  send_lease = true;
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL, 43));
+  DirectDrive fresh;
+  fresh.id = 1; fresh.mode = DirectDrive::SPEED; fresh.value = 5; fresh.request_id = 43;
+  commands->publish(fresh);
+  run(80ms);
+  speed();
+}
+TEST_F(DirectDriveTest, HealthyStartupEnablesDirectDriveAtMeasuredFoldedPose) {
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL));
   stopped();
   EXPECT_TRUE(status.motion_inhibited);
   auto states = hardware.export_state_interfaces();
-  ASSERT_TRUE(states[0].get_optional().has_value());
-  EXPECT_NEAR(states[0].get_optional().value(), .5, .001);
-  ASSERT_TRUE(call(rearm));
+  ASSERT_FALSE(states.empty());
+  const auto position = states.front().get_optional<double>();
+  ASSERT_TRUE(position.has_value());
+  EXPECT_NEAR(*position, .5, .001);
   command(DirectDrive::SPEED, 5);
   speed();
 }
@@ -376,10 +464,6 @@ TEST_F(DirectDriveTest, DirectCommandLeaseExpiresWithHealthyFeedback) {
   run(300ms);
   stopped();
   EXPECT_TRUE(status.feedback_fresh);
-  command(DirectDrive::SPEED, 5);
-  stopped();
-  run(600ms);
-  ASSERT_TRUE(call(rearm));
   command(DirectDrive::SPEED, 5);
   speed();
 }
@@ -399,20 +483,20 @@ TEST_F(DirectDriveTest, FaultClearCannotResumeOldCommand) {
   stopped();
   EXPECT_FALSE(call(rearm));
   fault = 0;
-  run(600ms);
-  command(DirectDrive::SPEED, 5);
   stopped();
-  ASSERT_TRUE(call(rearm));
+  command(DirectDrive::SPEED, 5);
+  speed();
 }
-TEST_F(DirectDriveTest, EveryReportedFaultBitLatches) {
+TEST_F(DirectDriveTest, EveryReportedFaultBitStopsMotion) {
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL));
   for (unsigned bit = 0; bit < 8; ++bit) {
-    ASSERT_TRUE(call(rearm));
+    command(DirectDrive::SPEED, 5);
+    speed();
     fault = 1u << bit;
     run(30ms);
     stopped();
     fault = 0;
-    run(600ms);
-    EXPECT_TRUE(status.motion_inhibited);
+    stopped();
   }
 }
 TEST_F(DirectDriveTest, EstopClearNeedsExplicitRearm) {
@@ -430,24 +514,19 @@ TEST_F(DirectDriveTest, EstopClearNeedsExplicitRearm) {
   command(DirectDrive::SPEED, 5);
   speed();
 }
-TEST_F(DirectDriveTest, LostCanAndCollapseRequireFreshReference) {
-  ASSERT_TRUE(call(rearm));
+TEST_F(DirectDriveTest, EncoderTimeoutRecoversWithFreshFeedback) {
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL));
+  command(DirectDrive::SPEED, 5);
+  speed();
   send_feedback = false;
   run(300ms);
   stopped();
   send_feedback = true;
   angle = 8192;
-  run(600ms);
-  EXPECT_FALSE(status.feedback_fresh);
-  EXPECT_FALSE(call(rearm));
-  stop = true;
-  run(120ms);
-  ASSERT_TRUE(call(folded));
-  run(150ms);
+  stopped();
   EXPECT_TRUE(status.feedback_fresh);
-  stop = false;
-  run(600ms);
-  ASSERT_TRUE(call(rearm));
+  command(DirectDrive::SPEED, 5);
+  speed();
 }
 TEST_F(DirectDriveTest, FoldedConfirmationRequiresActualMatchingPose) {
   stop = true;
@@ -484,7 +563,7 @@ TEST_F(DirectDriveTest, CapturedFoldMapsMotorTurnsToJointCoordinatesAndBack) {
   ASSERT_TRUE(call(rearm));
   run(40ms);
   chasmata_arm_real_driver::Motor motor;
-  EXPECT_EQ(latest().data, motor.position_counts(1, multi_turn_count).data);
+  EXPECT_EQ(latest().data, motor.speed_control(1, 0).data);
   command(DirectDrive::SPEED, 1);
   EXPECT_EQ(latest().data, motor.speed_control(1, -36).data);
   // A complete motor revolution leaves the wrapped position unchanged.
@@ -501,8 +580,8 @@ TEST_F(DirectDriveTest, CapturedFoldMapsMotorTurnsToJointCoordinatesAndBack) {
   publish_multi_turn = true;
   rpm100 = 0;
   run(650ms);
-  EXPECT_FALSE(status.feedback_fresh);
-  EXPECT_FALSE(call(rearm));
+  EXPECT_TRUE(status.feedback_fresh);
+  ASSERT_TRUE(call(rearm));
 }
 TEST_F(DirectDriveTest, OldStampedFeedbackDoesNotRenewFreshness) {
   ASSERT_TRUE(call(rearm));
@@ -511,42 +590,56 @@ TEST_F(DirectDriveTest, OldStampedFeedbackDoesNotRenewFreshness) {
   stopped();
   EXPECT_FALSE(status.feedback_fresh);
 }
-TEST_F(DirectDriveTest, EncoderOutsideProtocolRangeLatches) {
-  ASSERT_TRUE(call(rearm));
+TEST_F(DirectDriveTest, InvalidEncoderPayloadOnlyStopsOnFeedbackTimeout) {
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL));
+  command(DirectDrive::POSITION, 35);
   angle = 20000;
   run(40ms);
+  EXPECT_EQ(latest().data[0], 0xC2);
+  run(250ms);
   stopped();
-  EXPECT_FALSE(call(rearm));
+  EXPECT_FALSE(status.feedback_fresh);
 }
-TEST_F(DirectDriveTest, OverspeedLatches) {
-  ASSERT_TRUE(call(rearm));
+TEST_F(DirectDriveTest, OverspeedRecoveryRequiresAllJointsWithinSpeedLimits) {
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL));
+  command(DirectDrive::SPEED, 5);
   rpm100 = 2000;
   run(40ms);
   stopped();
-  EXPECT_FALSE(call(rearm));
+  rpm100 = 1000;
+  run(60ms);
+  command(DirectDrive::SPEED, 5);
+  stopped();
+  rpm100 = 800;
+  run(60ms);
+  command(DirectDrive::SPEED, 5);
+  speed();
 }
-TEST_F(DirectDriveTest, CanErrorLatches) {
-  ASSERT_TRUE(call(rearm));
+TEST_F(DirectDriveTest, CanErrorRequiresFreshFeedbackAndNewCommand) {
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL));
+  command(DirectDrive::SPEED, 5);
   can_msgs::msg::Frame f;
   f.is_error = true;
   feedback->publish(f);
   run(40ms);
   stopped();
+  EXPECT_TRUE(status.feedback_fresh);
+  command(DirectDrive::SPEED, 5);
+  speed();
 }
-TEST_F(DirectDriveTest, IndependentFaultCategoriesSurviveFirstLatchedReason) {
+TEST_F(DirectDriveTest, TransientCanErrorsDoNotClearAnEstopLatch) {
   ASSERT_TRUE(call(rearm));
+  stop = true;
+  run(40ms);
+  ASSERT_TRUE(status.control_fault_latched);
   can_msgs::msg::Frame frame;
   frame.is_error = true;
   feedback->publish(frame);
   run(40ms);
-  ASSERT_TRUE(status.can_fault_latched);
-  ASSERT_TRUE(status.control_fault_latched);
+  EXPECT_FALSE(status.can_fault_latched);
+  EXPECT_TRUE(status.control_fault_latched);
   EXPECT_FALSE(status.encoder_fault_latched);
-  angle = 20000;
-  run(40ms);
-  EXPECT_TRUE(status.encoder_fault_latched);
-  EXPECT_TRUE(status.can_fault_latched);
-  EXPECT_NE(status.reason.find("CAN error frame"), std::string::npos);
+  EXPECT_NE(status.reason.find("E-stop"), std::string::npos);
 }
 TEST_F(DirectDriveTest, InvalidCommandsDoNotReplaceValidCommand) {
   ASSERT_TRUE(call(rearm));
@@ -557,7 +650,7 @@ TEST_F(DirectDriveTest, InvalidCommandsDoNotReplaceValidCommand) {
   command(DirectDrive::POSITION, std::numeric_limits<double>::quiet_NaN());
   speed();
   command(DirectDrive::SPEED, 5);
-  command(DirectDrive::POSITION, 500);
+  command(DirectDrive::SPEED, 500);
   speed();
 }
 TEST_F(DirectDriveTest, PositionCommandIsRateLimited) {
@@ -636,6 +729,8 @@ TEST_F(DirectDriveTest, ReleaseDoesNotResumeControllerTarget) {
   command(DirectDrive::SPEED, 5);
   command(DirectDrive::CONTROLLER);
   stopped();
+  command(DirectDrive::SPEED, 5);
+  speed();
 }
 TEST_F(DirectDriveTest, ActiveTrajectoryRejectsDirectAndRearm) {
   ASSERT_TRUE(call(rearm));
@@ -643,14 +738,69 @@ TEST_F(DirectDriveTest, ActiveTrajectoryRejectsDirectAndRearm) {
   action_msgs::msg::GoalStatusArray a;
   action_msgs::msg::GoalStatus g;
   g.status = 2;
+  g.goal_info.goal_id.uuid[0] = 42;
   a.status_list.push_back(g);
   goals->publish(a);
   run(30ms);
+  ASSERT_TRUE(gate_goal(42));
   command(DirectDrive::SPEED, 5);
   EXPECT_EQ(latest().data[0], 0xC2);
   EXPECT_FALSE(call(rearm));
 }
-TEST_F(DirectDriveTest, NonfiniteControllerTargetLatches) {
+
+class StartupWithEstopTest : public DirectDriveTest {
+protected:
+  void SetUp() override {
+    stop = true;
+    DirectDriveTest::SetUp();
+  }
+};
+
+TEST_F(StartupWithEstopTest, StartupWaitsForClearAndStationaryWithoutRearm) {
+  stopped();
+  EXPECT_FALSE(status.direct_ready);
+  rpm100 = 1000;
+  stop = false;
+  run(160ms);
+  EXPECT_FALSE(status.direct_ready);
+  rpm100 = 0;
+  run(100ms);
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL));
+  command(DirectDrive::SPEED, 5);
+  speed();
+}
+
+class AmbiguousStartupTest : public StartupWithEstopTest {
+protected:
+  void SetUp() override {
+    angle = 8192;
+    StartupWithEstopTest::SetUp();
+  }
+};
+
+TEST_F(AmbiguousStartupTest, FoldedConfirmationAllowsStartupWithoutRearm) {
+  EXPECT_FALSE(status.feedback_fresh);
+  ASSERT_TRUE(call(folded));
+  stop = false;
+  run(650ms);
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL));
+  command(DirectDrive::SPEED, 5);
+  speed();
+}
+
+TEST_F(AmbiguousStartupTest, UnresolvedPositionAllowsOnlyDirectSpeed) {
+  stop = false;
+  run(650ms);
+  EXPECT_FALSE(status.feedback_fresh);
+  EXPECT_TRUE(status.direct_ready);
+  EXPECT_FALSE(status.controller_ready);
+  ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::MANUAL));
+  command(DirectDrive::POSITION, 175);
+  stopped();
+  command(DirectDrive::SPEED, 5);
+  speed();
+}
+TEST_F(DirectDriveTest, NonfiniteControllerTargetHoldsUntilNewGoal) {
   ASSERT_TRUE(call(rearm));
   ASSERT_TRUE(handoff_mode(chasmata_arm_real_driver::srv::ArmHandoff::Request::POSITION_LOCKED));
   action_msgs::msg::GoalStatusArray a;
@@ -661,11 +811,25 @@ TEST_F(DirectDriveTest, NonfiniteControllerTargetLatches) {
   goals->publish(a);
   run(20ms);
   ASSERT_TRUE(gate_goal(42));
+  run(40ms);
+  const auto last_valid = latest();
+  ASSERT_EQ(last_valid.data[0], 0xC2);
   auto interfaces = hardware.export_command_interfaces();
   ASSERT_TRUE(
       interfaces[0].set_value(std::numeric_limits<double>::quiet_NaN()));
-  run(20ms);
-  stopped();
+  run(60ms);
+  EXPECT_EQ(latest().data, last_valid.data);
+  EXPECT_FALSE(status.control_fault_latched);
+  ASSERT_TRUE(interfaces[0].set_value(0.7));
+  run(40ms);
+  EXPECT_EQ(latest().data, last_valid.data);
+  EXPECT_FALSE(gate_goal(42));
+  EXPECT_EQ(latest().data, last_valid.data);
+  a.status_list.clear(); goals->publish(a); run(40ms);
+  a.status_list.push_back(g); goals->publish(a); run(40ms);
+  ASSERT_TRUE(gate_goal(42));
+  run(100ms);
+  EXPECT_NE(latest().data, last_valid.data);
 }
 TEST_F(DirectDriveTest, InvalidConfigurationRejected) {
   TestHardware h;
@@ -701,18 +865,17 @@ class RosEnvironment : public ::testing::Environment {
 static auto *const ros_environment =
     ::testing::AddGlobalTestEnvironment(new RosEnvironment);
 
-TEST_F(DirectDriveTest, DirectSpeedStopsOutwardAtLimitButAllowsRetreat) {
+TEST_F(DirectDriveTest, DirectSpeedCrossesUrdfLimitWithFreshFeedback) {
   ASSERT_TRUE(call(rearm));
-  angle = 8400; // ~3.22 rad, within 0.02 rad of the upper limit.
+  angle = 8400; // Just inside the URDF upper limit.
   run(60ms);
   command(DirectDrive::SPEED, 5);
-  auto output = latest();
-  EXPECT_EQ(output.data[0], 0xC1);
-  EXPECT_EQ(output.data[1], 0);
-  command(DirectDrive::SPEED, -5);
-  output = latest();
-  EXPECT_EQ(output.data[1], 0x0c);
-  EXPECT_EQ(output.data[2], 0xfe);
+  speed();
+  angle = 8500; // Outside the URDF upper limit.
+  command(DirectDrive::SPEED, 5);
+  speed();
+  EXPECT_TRUE(status.feedback_fresh);
+  EXPECT_FALSE(status.controller_ready);
 }
 
 TEST(MotorProtocol, GdzV307CommandVectors) {
@@ -732,4 +895,76 @@ TEST(MotorProtocol, PreservesRawFaultBitsInStatus) {
   const auto status = motor.read_status_2(frame);
   EXPECT_EQ(status.id, 3);
   EXPECT_EQ(status.fault_bits, 0x84);
+}
+
+TEST_F(DirectDriveTest, DirectDriveCanRecoverOutsideControllerWindow) {
+  hardware.on_deactivate(rclcpp_lifecycle::State());
+  hardware_interface::InterfaceInfo position;
+  position.name = "position";
+  position.min = "-0.4";
+  position.max = "0.4";
+  params.hardware_info.joints.front().command_interfaces.push_back(position);
+  ASSERT_EQ(hardware.on_init(params), hardware_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(hardware.on_activate(rclcpp_lifecycle::State()),
+            hardware_interface::CallbackReturn::SUCCESS);
+  run(650ms); // Measured position is 0.5 rad.
+  ASSERT_TRUE(call(rearm));
+  EXPECT_FALSE(status.controller_ready);
+  command(DirectDrive::SPEED, 5);
+  speed();
+  command(DirectDrive::POSITION, 35);
+  run(200ms); // Past the speed lease, still within the position lease.
+  auto frame = latest();
+  ASSERT_EQ(frame.data[0], 0xC2);
+  EXPECT_NEAR(frame.data[1] | (frame.data[2] << 8), 35 * 16384.0 / 360, 2);
+  run(250ms);
+  stopped();
+  EXPECT_TRUE(status.feedback_fresh);
+  run(600ms);
+  ASSERT_TRUE(call(rearm));
+  action_msgs::msg::GoalStatusArray goals_msg;
+  action_msgs::msg::GoalStatus goal;
+  goal.status = action_msgs::msg::GoalStatus::STATUS_EXECUTING;
+  goals_msg.status_list.push_back(goal);
+  goals->publish(goals_msg);
+  stopped();
+}
+
+TEST_F(DirectDriveTest, DirectPositionTakesShortestTurnAcrossUrdfLimit) {
+  ASSERT_TRUE(call(rearm));
+  angle = 8100; // Just under +180 degrees.
+  run(60ms);
+
+  command(DirectDrive::POSITION, -170);
+  auto frame = latest();
+  ASSERT_EQ(frame.data[0], 0xC2);
+  EXPECT_GT(frame.data[1] | (frame.data[2] << 8), 8100);
+  EXPECT_EQ(frame.data[3], 0);
+  EXPECT_EQ(frame.data[4], 0);
+
+  angle = 8750; // Above +190 degrees, beyond the URDF limit.
+  command(DirectDrive::POSITION, 190); // Equivalent to -170.
+  frame = latest();
+  ASSERT_EQ(frame.data[0], 0xC2);
+  EXPECT_NEAR(frame.data[1] | (frame.data[2] << 8), 190 * 16384.0 / 360, 2);
+  EXPECT_TRUE(status.feedback_fresh);
+  EXPECT_FALSE(status.controller_ready);
+}
+
+TEST_F(DirectDriveTest, DirectPositionTakesNegativeTurnThroughEncoderZero) {
+  ASSERT_TRUE(call(rearm));
+  command(DirectDrive::POSITION, 350);
+  auto frame = latest();
+  ASSERT_EQ(frame.data[0], 0xC2);
+  EXPECT_LT(frame.data[1] | (frame.data[2] << 8), 1304);
+
+  angle = 16200; // Wrapped encoder sample just below zero.
+  command(DirectDrive::POSITION, 350);
+  run(220ms);
+  frame = latest();
+  ASSERT_EQ(frame.data[0], 0xC2);
+  EXPECT_EQ(frame.data[3], 0xff);
+  EXPECT_EQ(frame.data[4], 0xff);
+  const int count = (frame.data[1] | (frame.data[2] << 8)) - 65536;
+  EXPECT_NEAR(count, -10 * 16384.0 / 360, 2);
 }

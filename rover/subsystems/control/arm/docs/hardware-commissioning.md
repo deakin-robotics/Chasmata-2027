@@ -37,24 +37,28 @@ The shipped URDF uses the historical 1:1 mapping. Each commissioned joint has it
 
    Capture requires fresh multi-turn position, stationary speed (within 0.05 joint rad/s), and fault-free status for every joint. It assigns each current motor count to its configured folded angle in one operation. Motor firmware settings stay intact and motion stays inhibited. The driver uses the same signed conversion for joint feedback, position targets and speed commands. Joint angles, travel limits and velocity limits remain in joint coordinates.
 
-The joint assignments and folded angles persist in the profile. The captured multi-turn origins last for the current activation because a motor can lose its turn count on restart. Repeat the physical fold and confirmation after activation or encoder feedback loss. Until confirmation succeeds, treat joint state positions as uncalibrated. Check the `feedback_fresh` field on `/arm/control/status` after capture. Follow the separate rearm procedure below for commissioned motion.
+The joint assignments and folded angles persist in the profile. The captured multi-turn origins last for the current activation because a motor can lose its turn count on restart. Repeat the physical fold and confirmation after activation. After feedback loss, physically verify the retained reference before relying on it. Until confirmation succeeds, treat joint state positions as uncalibrated. Check the `feedback_fresh` field on `/arm/control/status` after capture. Follow the separate rearm procedure below if a fault is latched.
 
 ## New operating contract
 
 | Condition | Driver response | Recovery |
 | --- | --- | --- |
-| Startup/reactivation | Zero-speed requests, latched inhibit, no automatic home or movement to zero | Fresh feedback, fresh E-stop-clear heartbeat, stable arm and explicit `/arm/rearm` |
-| Missing any encoder/status for 250 ms | Inhibit all joints, clear direct commands, send zero speed | Restore communication, inspect/support arm, cancel goals, dwell and rearm |
-| Encoder feedback lost | Discard turn references for the whole arm | Resolve from unambiguous feedback or physically confirm calibrated folded pose |
-| Any nonzero motor fault byte / CAN error frame | Latch fault, stop requests | Diagnose/reset hardware using verified procedure; never auto-clear; rearm only after health recovers |
-| Invalid 14-bit encoder payload, ambiguous/out-of-limit position | Latch inhibit | Correct feedback/calibration/reference; rearm |
-| Measured speed > 1.5 × URDF velocity + 0.1 rad/s | Latch inhibit | Stabilize, investigate cause, rearm |
-| E-stop asserted, unknown, or heartbeat absent for 500 ms | Latch inhibit | Clear via live authority, then explicit rearm |
-| Direct position/speed command not refreshed within 250 ms | Clear direct commands and latch inhibit | Explicit rearm and new command stream |
-| Nonfinite/out-of-limit controller command during enabled controller motion | Latch inhibit | Cancel/repair goal, rearm |
-| Direct-control release | Latch inhibit; do not resume an old controller target | Rearm and submit new trajectory |
-| Direct command during active trajectory | Reject | Cancel trajectory before selecting direct control |
-| Lifecycle deactivation/error/shutdown | Stop requests and publish inactive readiness | Startup procedure again |
+| Initial startup | Zero-speed requests until the startup checks pass and a fresh command arrives | At least 500 ms of healthy feedback, a live clear E-stop heartbeat and stationary joints |
+| Missing encoder or motor status for 250 ms | Stop commands and retain encoder turn references | Wait for fresh feedback, then send a new command |
+| Nonzero motor fault byte | Stop commands while the motor reports a fault | Wait for fresh, healthy motor status, then send a new command |
+| CAN error frame | Stop commands and discard cached feedback | Wait for fresh encoder and healthy motor status, then send a new command |
+| Invalid 14-bit encoder payload | Discard the frame | Stop commands if valid feedback times out |
+| Unresolved encoder position | Stop current commands when a position becomes invalid | Direct speed remains available with fresh feedback. Position control requires a resolved angle |
+| Measured speed > 1.5 × URDF velocity + 0.1 rad/s | Stop commands | Wait for fresh feedback showing all joints within their URDF velocity limits, then send a new command |
+| E-stop asserted before the first clear heartbeat | Block motion | Clear via live authority and send a fresh command once the startup checks pass |
+| E-stop asserted after the first clear heartbeat, or clear heartbeat expires after 500 ms | Latch inhibit | Clear via live authority, then explicit rearm |
+| Direct position refresh exceeds 500 ms or speed refresh exceeds 250 ms | Clear direct commands and request zero speed | Start a fresh command stream |
+| Ownership lease expires after a recoverable stop | Revoke the ownership token without latching | Acquire ownership again after feedback recovers |
+| Ownership lease expires otherwise | Latch inhibit | Restore the lease authority, rearm and request ownership |
+| Nonfinite or out-of-limit controller command during enabled controller motion | Hold the last valid commanded position | End the active goal and send a replacement |
+| Direct-control release | Clear direct commands and request zero speed | Submit a fresh direct command or trajectory |
+| Direct command during active trajectory | Reject except direct wrist control with unlocked Position ownership | Cancel the goal before other direct control |
+| Lifecycle deactivation/error/shutdown | Stop requests and publish inactive readiness | Restore the driver and rearm if reactivating the same hardware interface |
 | Host/process failure or complete CAN/power loss | Host cannot guarantee delivery or stopping | Independent motor watchdog, brakes/support and hardware stop required |
 
 These categories are explicit coverage, not a claim to account for every possible physical fault. Unreported overtemperature/current/voltage faults, silent encoder zero resets, mechanical failures, joint collisions and multiple competing publishers cannot be fully detected from these two CAN status payloads. The URDF has no validated collision geometry. Software command limiting does not establish the motor's actual speed/current limits.
@@ -65,13 +69,13 @@ A single rover-side safety authority must publish `/estop` continuously, includi
 
 DirectDrive position and speed commands must be streamed at least 10 Hz while held. The existing message has no source timestamp or sequence field: the lease measures receipt time. Loss detection cannot distinguish a delayed upstream command arriving as new; keep upstream queues bounded and implement a stamped authority contract before remote deployment.
 
-Only a newly accepted trajectory after rearm can release controller inhibition. The trajectory controller has path tolerance 0.15 rad, goal tolerance 0.02 rad and goal-time tolerance 1 s per the supplied profile. These are provisional commissioning values; validate them against the real mechanism. Clients can supply their own tolerances, so require approved action clients during testing.
+A newly accepted and Rover-approved trajectory can enable controller output when the arm is healthy. Unlocked Position permits direct wrist control alongside the trajectory; locked Position reserves all joints for the trajectory. The controller has path tolerance 0.15 rad, goal tolerance 0.02 rad and goal-time tolerance 3 s in the full-arm profile. These are provisional commissioning values; validate them against the real mechanism. Clients can supply their own tolerances, so require approved action clients during testing.
 
 ### Folded startup with a legacy wrapped-encoder profile
 
 Startup uses measured encoder positions, never a fictitious all-zero pose. Do not call a home command to make a folded arm read zero. The previous `/arm/set_home` service was removed because it reset state without a verified motor acknowledgement and could silently change the coordinate frame.
 
-For a unique wrapped encoder position inside joint limits, the driver can establish its initial turn reference from feedback. For ranges wider than a revolution, a wrapped sample can be ambiguous. After communication loss the previous reference is discarded because the arm may have moved or collapsed.
+For a unique wrapped encoder position inside joint limits, the driver can establish its initial turn reference from feedback. For ranges wider than a revolution, a wrapped sample can be ambiguous. After communication loss the driver retains the prior reference and assumes the closest equivalent angle. Movement of more than half a turn during the gap can invalidate that estimate.
 
 To resolve an ambiguous folded pose, supply **calibrated** values for every joint in the URDF hardware parameters:
 
@@ -109,9 +113,9 @@ Bring up the real SocketCAN adapter separately at its verified bitrate. The hard
 2. Start bridge and arm stack. Inspect `/arm/telemetry/joint_states`, `/arm/telemetry/rover`, raw motor diagnostics and `/arm/control/status`. Confirm actual folded angles and signs before commanding motion.
 3. Resolve an ambiguous folded turn only through the supported physical check above. Correct controller faults using the confirmed motor procedure.
 4. Publish the current E-stop state from the live safety authority. To clear, maintain `false` continuously. Cancel active or canceling trajectory goals.
-5. Require at least 500 ms of healthy feedback, and a stationary arm. Call `/arm/rearm` (`std_srvs/srv/Trigger`). Check the response; a failure is not permission to move.
+5. At startup or after a latched fault, wait for at least 500 ms of healthy feedback and a stationary arm. For a latched fault, call `/arm/rearm` (`std_srvs/srv/Trigger`) and require a successful response.
 6. Issue a new small bounded trajectory or a continuously refreshed direct command. All position outputs are slew-limited against the last sent target using the URDF velocity and at most 40 ms per update. This limits setpoint change, not guaranteed motor speed.
-7. On any fault, support and inspect the arm before recovery. Communication restoration and clearing E-stop never resume old motion. Repeat the relevant steps and rearm deliberately.
+7. On a fault, support and inspect the arm before recovery. After healthy feedback returns, send a fresh command. Rearm if the driver reports a latched fault.
 
 ## Transport changes and remaining limits
 
@@ -142,7 +146,18 @@ The operator identified these combinations on 11 November 2026:
 | GIM4310-36 | GDZ34 |
 | GIM4305-10 | GDZ34 |
 
-The per-joint assignment and firmware versions have not yet been supplied. Do not infer gear ratios or joint mapping solely from these model strings.
+The operator reported this CAN ID assignment by model (18 December 2026). The joint column follows the URDF's `<joint>_can_id` mapping and is **not yet physically verified**: confirm each motor's ID by moving its joint by hand and watching that ID's feedback before relying on it.
+
+| Motor | CAN ID | Joint (per URDF mapping) |
+| --- | --- | --- |
+| GIM4310-36 | `0x01` | `base_joint` |
+| GIM8108-48 | `0x02` | `shoulder_joint` |
+| GIM8108-48 | `0x03` | `elbow_joint` |
+| GIM4305-10 | `0x04` | `yaw_joint` |
+| GIM4310-36 | `0x05` | `pitch_joint` |
+| GIM4305-10 | `0x06` | `roll_joint` |
+
+Firmware versions have not yet been supplied. Do not infer gear ratios solely from the model strings.
 
 The GDZXXX driver documents `3.02_20250714.zip` contain custom CAN protocol `V3.07b0`. C2 uses 16,384 counts per CAN motor revolution. Confirm how that revolution relates to the installed joint before entering its signed scale. GDZ34 firmware added A4 in V3028. Brake installation, polarity and motor watchdog behavior require separate verification. [SteadyWin support downloads](https://steadywin.cn/en/col.jsp?id=124) and [GDZ34 release notes](https://steadywin.cn/pd.jsp?fromColId=0&id=179)
 
@@ -150,8 +165,8 @@ The GDZXXX driver documents `3.02_20250714.zip` contain custom CAN protocol `V3.
 
 The updated packages built inside the provided Jazzy development image. The upstream `nobleo_socketcan_bridge` source was restored unchanged and rebuilt; it is not part of this product's modifications.
 
-The driver regression suite includes fault-state cases, joint-limit retreat and the manufacturer's C1/C2 command vectors. USB queue tests cover supersession/stop priority, expiry and the shared pacing budget. The live Arduino run on `/dev/ttyUSB0` passed all ten integration assertions: startup inhibit, six-joint trajectory, streamed speed, operator timeout, E-stop, rejection of commands while latched, safety-heartbeat timeout, feedback loss, reconnect remaining latched, and an inhibited trajectory aborting with error `-4`. Maximum measured trajectory error was 0.00029125 rad.
+The historical driver regression suite included fault-state cases, joint-limit retreat and the manufacturer's C1/C2 command vectors. Its results describe the earlier driver, not the current PR47 integration. USB queue tests cover supersession/stop priority, expiry and the shared pacing budget. The live Arduino run on `/dev/ttyUSB0` passed all ten integration assertions: startup inhibit, six-joint trajectory, streamed speed, operator timeout, E-stop, rejection of commands while latched, safety-heartbeat timeout, feedback loss, reconnect remaining latched, and an inhibited trajectory aborting with error `-4`. Maximum measured trajectory error was 0.00029125 rad.
 
-An earlier suspension test interrupted the bridge inside a serial write and produced a write timeout; the bridge exited and the driver remained latched. The successful recovery test explicitly stopped and restarted the bridge, reopening/resetting the simulator. Automatic recovery from arbitrary suspension is not claimed. The final integration script enables motion only in a temporary simulator URDF copy; the checked-in production profile stays disabled.
+A historical suspension test interrupted the bridge inside a serial write and produced a write timeout; the bridge exited and the driver remained latched. The successful recovery test explicitly stopped and restarted the bridge, reopening/resetting the simulator. Automatic recovery from arbitrary suspension is not claimed. The final integration script enables motion only in a temporary simulator URDF copy; the checked-in production profile stays disabled.
 
 Preserved evidence: [integration results](evidence/arm-hardening-2026-11-11/integration-results.json), [integration script](evidence/arm-hardening-2026-11-11/verify_arm_stack.py), and [driver test results](evidence/arm-hardening-2026-11-11/driver-tests.log). The script assumes `/source` is the repository inside the Docker image, a sourced `/tmp/verify_ws/install/setup.bash`, and a flashed Arduino at `/dev/ttyUSB0`; set `VERIFY_OUT` to a fresh output directory. It exits nonzero when an assertion fails. The mock firmware is unchanged. No physical motor/CAN commissioning was performed.

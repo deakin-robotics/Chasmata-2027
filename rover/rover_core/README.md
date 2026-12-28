@@ -50,7 +50,10 @@ In `rover/subsystems/control/arm/real/config`, create these local, untracked fil
 - `robot_arm.urdf` and `arm_controllers.yaml`: copy the arm driver's URDF and
   controller YAML, then use the arm team's commissioned values. Motion is
   disabled in the supplied URDF. Existing controller YAML copies must use
-  `arm_real_controller` for both controller entries.
+  `arm_real_controller` for both controller entries. The supplied controller
+  profile uses a three-second goal-time tolerance and a 10 Hz joint-state
+  broadcaster `update_rate`; review existing local copies and update those
+  values without overwriting commissioned settings.
 
 For a first setup, run from the repository root, then edit the copied files:
 

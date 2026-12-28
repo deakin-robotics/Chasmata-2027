@@ -367,7 +367,11 @@ contract:
 behavior:
   publish_rate_hz: 20
   speed_limit: configured_per_joint_max_velocity
-  request_id: acknowledged_in_arm_control_status
+  position: shortest_turn_to_degrees_modulo_360
+  direct_position_may_cross_urdf_window: true
+  speed_timeout_ms: 250
+  position_timeout_ms: 500
+  request_id: speed_commands_acknowledged_in_arm_control_status
 purpose: Sends the real arm backend's per-motor manual command to the driver.
 ```
 
@@ -382,7 +386,9 @@ contract:
   data: {type: uint64, meaning: current_arm_ownership_token}
 behavior:
   publish_while_arm_control_is_owned: true
-  driver_lease_timeout_ms: 250
+  driver_lease_timeout_ms: 500
+  expiry_after_recoverable_stop: revoke_ownership_without_latching
+  other_expiry: latch_inhibit_and_revoke_ownership
 purpose: Keeps the real arm driver's current Rover-owned control session active.
 ```
 
@@ -398,6 +404,9 @@ behavior:
   publish_each_control_cycle: true
   publish_on_state_change: true
   used_for: [readiness, feedback_freshness, ownership_confirmation, command_acknowledgement]
+  direct_ready: hardware_ready_for_direct_control_even_if_encoder_position_is_unresolved
+  ownership_still_required_for_commands: true
+  controller_ready: requires_resolved_position_within_controller_window
 purpose: Reports whether the real arm driver is ready and which commands it accepted.
 ```
 
@@ -932,6 +941,7 @@ contract:
         fields:
           positions: {type: float64[], unit: rad}
           time_from_start: {type: duration}
+    goal_time_tolerance: {type: duration}
   feedback:
     joint_names: {type: string[]}
     actual:
@@ -969,7 +979,7 @@ behavior:
     path_position_rad: 0.15
     goal_position_rad: 0.02
     stopped_velocity_rad_s: 0.05
-    goal_time_s: 1.0
+    goal_time_s: 3.0
   cancel_response: ACCEPT
 purpose: Timed J1-J3 partial trajectory in UNLOCKED mode or complete J1-J6 trajectory in LOCKED mode.
 ```

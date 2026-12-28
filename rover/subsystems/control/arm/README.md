@@ -10,23 +10,25 @@ To assign the six motors, run `ros2 run chasmata_arm_real_driver configure_arm_m
 
 ```mermaid
 flowchart LR
-    moveit[MoveIt 2 or trajectory client]
-    trajectory[arm_real_controller<br/>JointTrajectoryController]
-    direct[/arm/direct_drive<br/>DirectDrive/]
-    estop[/estop<br/>live safety heartbeat/]
+    moveit["MoveIt 2 or trajectory client"]
+    control["Rover Control<br/>ownership and trajectory gate"]
+    trajectory["arm_real_controller<br/>JointTrajectoryController"]
+    estop[/"/estop<br/>live safety heartbeat"/]
 
-    subgraph rover[Rover]
-      cm[controller_manager<br/>ros2_control_node]
-      hw[ArmHardwareInterface<br/>50 Hz read/write]
-      bridge[nobleo_socketcan_bridge<br/>upstream package]
-      motors[Six arm motors<br/>CAN IDs 0x01 to 0x06]
-      telemetry[/motor_stat_1<br/>/motor_stat_2]
-      states[/arm/telemetry/joint_states]
-      aggregate[/arm/telemetry/rover<br/>/arm/telemetry/gui]
-      status[/arm/control/status]
+    subgraph rover["Rover"]
+      cm["controller_manager<br/>ros2_control_node"]
+      hw["ArmHardwareInterface<br/>50 Hz read/write"]
+      bridge["nobleo_socketcan_bridge<br/>upstream package"]
+      motors["Six arm motors<br/>CAN IDs 0x01 to 0x06"]
+      broadcaster["joint_state_broadcaster"]
+      telemetry["/motor_stat_1<br/>/motor_stat_2"]
+      states["/arm/telemetry/joint_states"]
+      aggregate["/arm/telemetry/rover<br/>/arm/telemetry/gui"]
+      status["/arm/control/status"]
       cm --> trajectory
+      cm --> broadcaster
       trajectory -->|position commands| hw
-      direct -->|per-joint position or speed| hw
+      control -->|direct commands and ownership| hw
       estop --> hw
       hw -->|/socketcan_bridge/tx| bridge
       bridge -->|CAN| motors
@@ -34,10 +36,13 @@ flowchart LR
       bridge -->|/socketcan_bridge/rx| hw
       hw -->|position and velocity feedback| trajectory
       hw --> telemetry
-      hw --> states
+      hw -->|joint state interfaces| broadcaster
+      broadcaster --> states
+      hw --> aggregate
       hw --> status
     end
-    moveit --> trajectory
+    moveit --> control
+    control -->|gated trajectory| trajectory
     states --> moveit
 ```
 
@@ -58,7 +63,7 @@ Ranges and speeds below are read from the commissioned `real/config/robot_arm.ur
 | `pitch_joint` | `0x05` | -0.0873 to 3.7525 | -5 to 215 | 1.0 rad/s |
 | `roll_joint` | `0x06` | -3.2288 to 3.2288 | -185 to 185 | 1.0 rad/s |
 
-The table describes the historical 1:1 profile. A commissioned profile supplies the discovered addresses and operator-confirmed signed scales. CAN ID `0x07` is used by the separate end-effector controller.
+The operator confirmed a 1:1 mechanical motor-to-joint ratio with no gearbox. Encoder zero, direction, firmware units and physical limits still need hardware confirmation. CAN ID assignments are the historical software mapping; verify the devices on the actual bus. CAN ID `0x07` is used by the separate end-effector controller.
 
 ## CAN commands and status
 
@@ -96,7 +101,7 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](real/rover_
 
 | Interface | Type | Purpose |
 | --- | --- | --- |
-| `/arm/direct_drive` | `chasmata_arm_real_driver/msg/DirectDrive` | Per-joint direct position (degrees) or speed (RPM), refreshed at least 10 Hz |
+| `/arm/direct_drive` | `chasmata_arm_real_driver/msg/DirectDrive` | Per-joint shortest-turn position (degrees modulo 360) or speed (RPM), refreshed at least 10 Hz |
 | `/estop` | `std_msgs/msg/Bool` | Live stop state; clear heartbeat expires after 500 ms |
 | `/arm/rearm` | `std_srvs/srv/Trigger` | Explicit recovery after healthy feedback, live clear E-stop and stationary arm |
 | `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Physically confirm calibrated encoder turn after feedback loss |
@@ -112,18 +117,11 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](real/rover_
 | `/mock/arm/set_fault` | `chasmata_arm_mock_driver/srv/SetFault` | Mock-only, hardware-free fault injection for ECAM testing |
 | `/socketcan_bridge/tx`, `/socketcan_bridge/rx` | `can_msgs/msg/Frame` | CAN transport to and from the bridge |
 
-The driver latches inhibition on stale feedback/status (250 ms), reported motor fault, invalid or ambiguous encoder, overspeed, CAN error frame, asserted/unknown/stale E-stop, expired direct command, invalid controller target, and lifecycle shutdown/error. Inhibition requests zero speed and rejects motion. A stop request cannot cross a disconnected CAN bus or guarantee torque after power loss. The driver never homes automatically, resumes an old command after recovery, or clears motor faults automatically. See the commissioning guide for recovery steps and physical stop requirements.
+The driver latches inhibition on E-stop assertion or heartbeat loss after the first clear heartbeat, ordinary ownership lease loss, and lifecycle shutdown or error. Feedback loss, reported motor faults, overspeed and CAN errors stop motion and allow a fresh command once the respective condition clears. If the ownership lease expires after a recoverable stop, the token is revoked without latching; Rover must acquire ownership again. An invalid controller target holds the last valid commanded position. A stop request cannot cross a disconnected CAN bus or guarantee torque after power loss. See the commissioning guide for recovery steps and physical stop requirements.
 
-Profiles created by the setup tool use multi-turn encoder feedback and capture a software origin for every joint at folded confirmation. In the historical 1:1 profile the same service resolves an ambiguous wrapped encoder turn. Both paths require a physical check and keep motion inhibited.
+Direct drive can move beyond both software position windows. Trajectories still enforce their configured position bounds. Read the [direct-drive operating procedure](real/rover_ws/src/chasmata_arm_real_driver/README.md#streamed-direct-control) before operating the mechanism.
 
-For arm-team commissioning, simulation does not verify physical joint directions,
-speed limits, encoder calibration or the loaded arm's response to ownership
-handoffs. With the commissioning safeguards in place, verify both Manual ↔
-Position directions, locked and unlocked wrist transfers (including trajectory
-cancellation), and stopping after communication or controller loss. Confirm
-that the measured pose is held and no previous target resumes after a handoff
-or deliberate recovery. Follow the driver commissioning guide for physical
-support and stop arrangements.
+An unresolved encoder position allows direct speed with fresh feedback and blocks position control for the affected joint. After encoder feedback is lost, the driver retains its prior turn reference and resumes tracking at the closest equivalent angle when feedback returns. The folded-pose confirmation service restores a calibrated turn reference after a physical check.
 
 ## Package layout
 

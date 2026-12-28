@@ -28,7 +28,7 @@ will be added after the responsible leads confirm the required operator steps.
 |---|---|---|---|---|
 | `BASE_STATION_HEARTBEAT_LOST` | ARM | warning | BASE STATION HEARTBEAT LOST | The base-station heartbeat is no longer received. |
 | `ARM_CAN_FAULT` | ARM | fault | ARM CAN FAULT | Communication fault reported on the arm CAN interface. |
-| `ARM_CONTROL_FAULT` | ARM | fault | ARM CONTROL FAULT | The arm driver reports a latched control or safety fault. |
+| `ARM_CONTROL_FAULT` | ARM | fault | ARM CONTROL FAULT | The arm driver reports a control or safety fault, including a latched fault, overspeed stop, or invalid trajectory target. |
 | `ARM_JOINT_FAULT` | ARM | fault | ARM JOINT FAULT | One or more arm joints report a fault. |
 | `ARM_JOINT_LIMIT` | ARM | warning | ARM JOINT LIMIT | An arm joint reports a configured limit condition. |
 | `ARM_OVERTEMPERATURE` | ARM | warning | ARM OVERTEMPERATURE | Arm motor or joint temperature is above its permitted range. |

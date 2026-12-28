@@ -281,7 +281,7 @@ void RealArmBackend::tick()
     if (active_mode_ == "MANUAL" && valid_ && ready()) send(true);
     else if (active_mode_ == "POSITION" && valid_ && !active_lock_ && ready()) send(true, true);
     if (server_goal_) { cancel_trajectory(); return; }
-    if (!handoff_->service_is_ready() || !healthy()) return;
+    if (!handoff_->service_is_ready() || (target_mode_ == "MANUAL" ? !ready() : !healthy())) return;
     if (target_mode_ == "POSITION" && (!controller_active_ || now - controller_time_ >= 1s || !client_->action_server_is_ready() || !gate_->service_is_ready())) return;
     auto request = std::make_shared<Handoff::Request>();
     handoff_lock_ = requested_lock_;

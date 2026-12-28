@@ -49,6 +49,8 @@ TEST(RealArmIntegration, ManualUsesDriverFeedbackAndStopsWhenInputExpires)
   double last_direct = 0;
   uint32_t direct_id = 0;
   uint8_t direct_mode = 0;
+  uint16_t encoder_angle = 8192;  // Ambiguous wrapped turn at startup.
+  bool publish_feedback = true;
   auto command_sub = hw.node->create_subscription<chasmata_arm_real_driver::msg::DirectDrive>("/arm/direct_drive", 32,
     [&](const chasmata_arm_real_driver::msg::DirectDrive & cmd) { last_direct = cmd.value; direct_id = cmd.id; direct_mode = cmd.mode; });
   auto tx = hw.node->create_subscription<can_msgs::msg::Frame>("/socketcan_bridge/tx", 100,
@@ -77,8 +79,9 @@ TEST(RealArmIntegration, ManualUsesDriverFeedbackAndStopsWhenInputExpires)
   executor.add_node(hw.node); executor.add_node(rover_node);
   auto timer = hw.node->create_wall_timer(20ms, [&] {
     std_msgs::msg::Bool clear; clear.data = false; estop->publish(clear);
+    if (!publish_feedback) return;
     can_msgs::msg::Frame frame; frame.id = 7; frame.dlc = 8; frame.header.stamp = hw.node->now();
-    frame.data[0] = 0xA4; frame.data[6] = 1304 & 255; frame.data[7] = 1304 >> 8; feedback->publish(frame);
+    frame.data[0] = 0xA4; frame.data[6] = encoder_angle & 255; frame.data[7] = encoder_angle >> 8; feedback->publish(frame);
     frame.data = {0xAE, 0x60, 0x09, 0, 0, 0, 0, 0}; feedback->publish(frame);
   });
   const auto run = [&](std::chrono::milliseconds duration) {
@@ -90,14 +93,24 @@ TEST(RealArmIntegration, ManualUsesDriverFeedbackAndStopsWhenInputExpires)
     }
   };
   run(700ms);
-  auto future = rearm->async_send_request(std::make_shared<std_srvs::srv::Trigger::Request>());
-  run(100ms);
-  ASSERT_EQ(future.wait_for(0s), std::future_status::ready);
-  ASSERT_TRUE(future.get()->success);
+  EXPECT_FALSE(arm_status.feedback_fresh);
+  EXPECT_TRUE(arm_status.direct_ready);
   std_msgs::msg::String request; request.data = "MANUAL"; mode->publish(request);
   run(600ms); EXPECT_EQ(fma.arm.confirmed, "MANUAL");
   sensor_msgs::msg::Joy input; input.axes = std::vector<float>(10, 0); input.buttons = std::vector<int32_t>(12, 0);
   input.axes[0] = 1.0; joy->publish(input); run(150ms); EXPECT_TRUE(saw_speed) << "tx=" << tx_count << " matched=" << matching_frames << " max=" << max_raw << " id=" << direct_id << " mode=" << int(direct_mode) << " direct=" << last_direct << " FMA=" << fma.arm.confirmed << " reason=" << arm_status.reason;
+  encoder_angle = 1304;  // A unique turn is now available for Position mode.
+  run(100ms);
+  EXPECT_TRUE(arm_status.feedback_fresh);
+  publish_feedback = false;
+  run(1000ms);  // Rover drops ownership after feedback and its lease go stale.
+  publish_feedback = true;
+  run(200ms);
+  EXPECT_FALSE(arm_status.control_fault_latched);
+  EXPECT_EQ(arm_status.control_owner, 0u);
+  mode->publish(request);
+  run(600ms);
+  ASSERT_EQ(fma.arm.confirmed, "MANUAL");
   // Recovery revokes ownership: queued commands with the previous token cannot
   // restart motion until the operator requests Manual again.
   saw_speed = false;

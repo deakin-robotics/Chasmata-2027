@@ -50,9 +50,13 @@ struct JointInfo {
   double velocity = 0.0;
   double position_min = 0.0;
   double position_max = 0.0;
+  double controller_min = 0.0;
+  double controller_max = 0.0;
   double max_velocity = 0.0;
   bool has_position_feedback = false;
   bool has_encoder_turn_reference = false;
+  bool needs_folded_reference = false;
+  std::chrono::steady_clock::time_point last_encoder_frame{};
   std::chrono::steady_clock::time_point last_feedback_time{};
   bool has_motor_status2 = false;
   bool motor_faulted = false;
@@ -134,18 +138,27 @@ private:
   bool motion_enabled_{false};
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr folded_service_;
   void send_frame(can_msgs::msg::Frame frame);
-  bool fault_latched_{true};
+  bool fault_latched_{false};
   bool control_fault_latched_{false};
   bool can_fault_latched_{false};
   bool encoder_fault_latched_{false};
-  bool ever_ready_{false};
-  std::string fault_reason_{"startup: explicit rearm required"};
+  bool startup_ready_{false};
+  bool estop_clear_received_{false};
+  bool overspeed_stop_{false};
+  bool hold_trajectory_{false};
+  bool can_error_active_{false};
+  std::chrono::steady_clock::time_point last_can_error_{};
+  std::chrono::steady_clock::time_point last_transient_control_fault_{};
+  std::chrono::steady_clock::time_point last_transient_can_fault_{};
+  std::chrono::steady_clock::time_point last_transient_encoder_fault_{};
+  std::string fault_reason_;
   std::chrono::steady_clock::time_point healthy_since_{};
   std::chrono::steady_clock::time_point last_estop_{};
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr rearm_service_;
   rclcpp::Service<chasmata_arm_real_driver::srv::ArmHandoff>::SharedPtr handoff_service_;
   uint8_t control_owner_{0};
   uint64_t control_request_id_{0};
+  bool recoverable_stop_{false};
   std::chrono::steady_clock::time_point last_control_lease_{};
   rclcpp::Subscription<std_msgs::msg::UInt64>::SharedPtr control_lease_sub_;
   rclcpp::Service<chasmata_arm_real_driver::srv::ArmTrajectoryGate>::SharedPtr trajectory_gate_service_;
@@ -153,9 +166,13 @@ private:
   std::array<uint8_t, 16> approved_trajectory_id_{};
   bool trajectory_approved_{false};
   bool trajectory_canceling_{false};
+  bool trajectory_blocked_{false};
   enum class FaultCategory { Control, Can, Encoder };
   void latch_fault(const std::string &reason, bool lost_reference = false,
                    FaultCategory category = FaultCategory::Control);
+  void stop_commands();
+  bool inside_controller_limits() const;
+  bool joints_stationary() const;
   bool estop_clear(std::chrono::steady_clock::time_point now) const;
 
   // CAN bridge topics: publish outgoing frames on .../tx, receive on .../rx
@@ -199,6 +216,7 @@ private:
   void trajectory_status_callback(const action_msgs::msg::GoalStatusArray &msg);
   void direct_drive_callback(const chasmata_arm_real_driver::msg::DirectDrive &msg);
   bool all_feedback_fresh(std::chrono::steady_clock::time_point now) const;
+  bool all_encoder_frames_fresh(std::chrono::steady_clock::time_point now) const;
   bool all_motor_status_safe(std::chrono::steady_clock::time_point now) const;
   void publish_status();
   void publish_telemetry(const shared_telemetry_interfaces::msg::ArmControlStatus &status,
