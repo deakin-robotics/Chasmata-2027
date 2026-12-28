@@ -5,6 +5,7 @@
 #include <rclcpp_action/rclcpp_action.hpp>
 #include <control_msgs/action/follow_joint_trajectory.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <std_msgs/msg/bool.hpp>
 #include <sensor_msgs/msg/joy.hpp>
 #include <shared_arm_interfaces/msg/arm_joint_command.hpp>
 #include <rover_arm_real_driver/msg/direct_drive.hpp>
@@ -315,6 +316,76 @@ TEST_F(ArmBackendSelection, MockManualPublishesVelocitySetpointsAndStopsOnNeutra
     return found != latest.velocity_joint_names.end() &&
       latest.velocities[static_cast<size_t>(found - latest.velocity_joint_names.begin())] == 0.0;
   }, 1s));
+  executor.remove_node(client);
+  executor.remove_node(node);
+}
+
+TEST_F(ArmBackendSelection, MockLockedPositionIgnoresJoyAfterStoppingWrist)
+{
+  using Command = shared_arm_interfaces::msg::ArmJointCommand;
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({rclcpp::Parameter("arm_backend", "mock")});
+  auto node = rover::make_rover_node(options);
+  auto client = std::make_shared<rclcpp::Node>("mock_locked_arm_joy_test");
+  auto mode = client->create_publisher<std_msgs::msg::String>("/fma/arm/request", 10);
+  auto joy = client->create_publisher<sensor_msgs::msg::Joy>("/arm/control/joy", 10);
+  auto orientation_lock = client->create_publisher<std_msgs::msg::Bool>("/arm/ik/orientation_lock", 10);
+  shared_telemetry_interfaces::msg::FmaState fma;
+  auto fma_sub = client->create_subscription<shared_telemetry_interfaces::msg::FmaState>("/fma/state",
+    rclcpp::QoS(1).reliable().transient_local(),
+    [&](const shared_telemetry_interfaces::msg::FmaState & message) { fma = message; });
+  Command latest;
+  size_t command_count = 0;
+  auto commands = client->create_subscription<Command>("/arm/driver/joint_commands", 10,
+    [&](const Command & message) { latest = message; ++command_count; });
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node);
+  executor.add_node(client);
+  const auto spin_until = [&](const auto & predicate, std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+      executor.spin_some();
+      if (predicate()) return true;
+      std::this_thread::sleep_for(5ms);
+    }
+    return predicate();
+  };
+  ASSERT_TRUE(spin_until([&] {
+    return joy->get_subscription_count() > 0 && orientation_lock->get_subscription_count() > 0 &&
+      commands->get_publisher_count() > 0;
+  }, 2s));
+
+  std_msgs::msg::String request;
+  request.data = "POSITION";
+  mode->publish(request);
+  ASSERT_TRUE(spin_until([&] { return fma.arm.confirmed == "POSITION"; }, 2s));
+  sensor_msgs::msg::Joy input;
+  input.axes.assign(10, 0.0F);
+  input.axes[6] = 1.0F;
+  input.buttons.assign(5, 0);
+  joy->publish(input);
+  ASSERT_TRUE(spin_until([&] {
+    const auto found = std::find(latest.velocity_joint_names.begin(), latest.velocity_joint_names.end(), "yaw_joint");
+    return found != latest.velocity_joint_names.end() &&
+      latest.velocities[static_cast<size_t>(found - latest.velocity_joint_names.begin())] == 0.5;
+  }, 1s));
+
+  std_msgs::msg::Bool locked;
+  locked.data = true;
+  orientation_lock->publish(locked);
+  ASSERT_TRUE(spin_until([&] {
+    const auto found = std::find(latest.velocity_joint_names.begin(), latest.velocity_joint_names.end(), "yaw_joint");
+    return found != latest.velocity_joint_names.end() &&
+      latest.velocities[static_cast<size_t>(found - latest.velocity_joint_names.begin())] == 0.0;
+  }, 1s));
+  const auto commands_after_lock_stop = command_count;
+  for (int i = 0; i < 5; ++i) joy->publish(input);
+  const auto settle_deadline = std::chrono::steady_clock::now() + 100ms;
+  while (std::chrono::steady_clock::now() < settle_deadline) {
+    executor.spin_some();
+    std::this_thread::sleep_for(5ms);
+  }
+  EXPECT_EQ(command_count, commands_after_lock_stop);
   executor.remove_node(client);
   executor.remove_node(node);
 }

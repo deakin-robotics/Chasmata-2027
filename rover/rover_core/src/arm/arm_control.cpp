@@ -21,6 +21,8 @@ void MockArmBackend::on_joy(const sensor_msgs::msg::Joy & message)
   } else if (arm_mode_ == "POSITION" && !orientation_locked_) {
     apply_velocities({{"yaw_joint", message.axes[6] * 0.5}, {"pitch_joint", message.axes[7] * 0.5},
       {"roll_joint", (message.axes[9] - message.axes[8]) * 0.5}});
+  } else if (arm_mode_ == "POSITION" && orientation_locked_) {
+    return;
   } else {
     apply_velocities({{"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
   }
