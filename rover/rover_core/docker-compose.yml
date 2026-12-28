@@ -39,11 +39,11 @@ services:
       ROS_DISCOVERY_SERVER: "127.0.0.1:11811"
     volumes:
       - type: bind
-        source: ../subsystems/control/drivetrain/real/driver/rover_drivetrain_real_driver/config
+        source: ../subsystems/control/drivetrain/real/chasmata_drivetrain_real_driver/config
         target: /etc/rover/drivetrain
         read_only: true
       - type: bind
-        source: ../subsystems/control/arm/real/driver/config
+        source: ../subsystems/control/arm/real/config
         target: /etc/rover/arm
         read_only: true
       - /dev:/dev

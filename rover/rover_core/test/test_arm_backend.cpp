@@ -8,14 +8,14 @@
 #include <std_msgs/msg/bool.hpp>
 #include <sensor_msgs/msg/joy.hpp>
 #include <shared_arm_interfaces/msg/arm_joint_command.hpp>
-#include <rover_arm_real_driver/msg/direct_drive.hpp>
-#include <rover_arm_real_driver/srv/arm_handoff.hpp>
+#include <chasmata_arm_real_driver/msg/direct_drive.hpp>
+#include <chasmata_arm_real_driver/srv/arm_handoff.hpp>
 #include <shared_telemetry_interfaces/msg/arm_control_status.hpp>
 #include <map>
 #include <algorithm>
 #include <shared_telemetry_interfaces/msg/fma_state.hpp>
 #include "rover/rover_node.hpp"
-#include <rover_arm_mock_driver/rover_arm_mock_driver.hpp>
+#include <chasmata_arm_mock_driver/chasmata_arm_mock_driver.hpp>
 
 using namespace std::chrono_literals;
 
@@ -31,7 +31,7 @@ TEST_F(ArmBackendSelection, MockSelectionCreatesSimulatorEndpoints)
   rclcpp::NodeOptions options;
   options.parameter_overrides({rclcpp::Parameter("arm_backend", "mock")});
   auto node = rover::make_rover_node(options);
-  auto driver = std::make_shared<rover_arm_mock_driver::ArmMockDriver>();
+  auto driver = std::make_shared<chasmata_arm_mock_driver::ArmMockDriver>();
   EXPECT_EQ(driver->count_subscribers("/arm/driver/joint_commands"), 1u);
   auto client = std::make_shared<rclcpp::Node>("mock_backend_test_client");
   auto action = rclcpp_action::create_client<control_msgs::action::FollowJointTrajectory>(client,
@@ -510,7 +510,7 @@ TEST_F(ArmBackendSelection, RealBackendRejectsRequestsWithoutSimulatorEndpoints)
 
 TEST_F(ArmBackendSelection, ManualRequiresAcknowledgementsAndStopsStaleInput)
 {
-  using Command = rover_arm_real_driver::msg::DirectDrive;
+  using Command = chasmata_arm_real_driver::msg::DirectDrive;
   using Status = shared_telemetry_interfaces::msg::ArmControlStatus;
   rclcpp::NodeOptions options;
   options.parameter_overrides({rclcpp::Parameter("arm_backend", "real"),
@@ -527,9 +527,9 @@ TEST_F(ArmBackendSelection, ManualRequiresAcknowledgementsAndStopsStaleInput)
   status.joint_can_ids = {9, 8, 7, 6, 5, 4};
   status.joint_max_velocity_rpm = {10, 10, 10, 10, 10, 10};
   status.direct_request_ids = {0, 0, 0, 0, 0, 0};
-  auto handoff = driver->create_service<rover_arm_real_driver::srv::ArmHandoff>("/arm/control/handoff",
-    [&](const rover_arm_real_driver::srv::ArmHandoff::Request::SharedPtr req,
-        rover_arm_real_driver::srv::ArmHandoff::Response::SharedPtr response) {
+  auto handoff = driver->create_service<chasmata_arm_real_driver::srv::ArmHandoff>("/arm/control/handoff",
+    [&](const chasmata_arm_real_driver::srv::ArmHandoff::Request::SharedPtr req,
+        chasmata_arm_real_driver::srv::ArmHandoff::Response::SharedPtr response) {
       status.control_owner = req->mode;
       std::fill(status.direct_request_ids.begin(), status.direct_request_ids.end(), 0);
       response->success = true;

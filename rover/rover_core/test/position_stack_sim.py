@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise Rover Control, ros2_control and a single-joint simulated CAN bus.
 
-Run in a sourced ROS workspace with rover and rover_arm_real_driver installed. This
+Run in a sourced ROS workspace with rover and chasmata_arm_real_driver installed. This
 uses a temporary motion-enabled simulator URDF and never opens a CAN device.
 """
 import math
@@ -124,7 +124,7 @@ def main():
     children = []
     with tempfile.TemporaryDirectory(prefix='arm-position-sim-') as directory:
         root = Path(directory)
-        share = Path(get_package_share_directory('rover_arm_real_driver'))
+        share = Path(get_package_share_directory('chasmata_arm_real_driver'))
         urdf = (share / ('urdf/robot_arm.urdf' if full else 'urdf/single_joint_bench.urdf')).read_text()
         controllers = share / ('config/arm_controllers.yaml' if full else 'config/single_joint_bench_controllers.yaml')
         profile = root / 'sim.urdf'
@@ -133,7 +133,7 @@ def main():
         log = (root / 'process.log').open('w+')
         try:
             children.append(subprocess.Popen([
-                'ros2', 'launch', 'rover_arm_real_driver', 'arm_control.launch.py',
+                'ros2', 'launch', 'chasmata_arm_real_driver', 'arm_control.launch.py',
                 f'urdf:={profile}', f'controllers:={controllers}',
             ], stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
             children.append(subprocess.Popen([

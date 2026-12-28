@@ -19,11 +19,11 @@ COPY interfaces/shared_telemetry_interfaces /workspace/src/shared_telemetry_inte
 COPY interfaces/shared_arm_interfaces /workspace/src/shared_arm_interfaces
 COPY rover/subsystems/control/drivetrain/interfaces /workspace/src/rover_drivetrain_interfaces
 COPY rover/shared/shared_ecam_alerts /workspace/src/shared_ecam_alerts
-COPY rover/subsystems/control/arm/real/driver/rover_ws/src/rover_arm_interfaces /workspace/src/rover_arm_interfaces
-COPY rover/subsystems/control/arm/real/driver/rover_ws/src/rover_arm_real_driver /workspace/src/rover_arm_real_driver
-COPY rover/subsystems/control/arm/mock/rover_arm_mock_driver /workspace/src/rover_arm_mock_driver
-COPY rover/subsystems/control/drivetrain/mock/driver /workspace/src/rover_drivetrain_mock_driver
-COPY rover/subsystems/control/drivetrain/real/driver/rover_drivetrain_real_driver/include/rover_drivetrain_real_driver/ecam_fault_monitor.hpp /workspace/src/rover_drivetrain_real_driver/include/rover_drivetrain_real_driver/ecam_fault_monitor.hpp
+COPY rover/subsystems/control/arm/real/rover_ws/src/rover_arm_interfaces /workspace/src/rover_arm_interfaces
+COPY rover/subsystems/control/arm/real/rover_ws/src/chasmata_arm_real_driver /workspace/src/chasmata_arm_real_driver
+COPY rover/subsystems/control/arm/mock/chasmata_arm_mock_driver /workspace/src/chasmata_arm_mock_driver
+COPY rover/subsystems/control/drivetrain/mock/chasmata_drivetrain_mock_driver /workspace/src/chasmata_drivetrain_mock_driver
+COPY rover/subsystems/control/drivetrain/real/chasmata_drivetrain_real_driver/include/chasmata_drivetrain_real_driver/ecam_fault_monitor.hpp /workspace/src/chasmata_drivetrain_real_driver/include/chasmata_drivetrain_real_driver/ecam_fault_monitor.hpp
 COPY rover/rover_core /workspace/src/rover_core
 
 RUN source /opt/ros/jazzy/setup.bash \

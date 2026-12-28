@@ -10,7 +10,7 @@
 #include <vector>
 #include <can_msgs/msg/frame.hpp>
 #include <shared_ecam_alerts/reporter.hpp>
-#include <rover_drivetrain_real_driver/ecam_fault_monitor.hpp>
+#include <chasmata_drivetrain_real_driver/ecam_fault_monitor.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <std_msgs/msg/bool.hpp>

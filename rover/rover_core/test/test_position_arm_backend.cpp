@@ -6,9 +6,9 @@
 #include <rclcpp_action/rclcpp_action.hpp>
 #include <control_msgs/action/follow_joint_trajectory.hpp>
 #include <controller_manager_msgs/srv/list_controllers.hpp>
-#include <rover_arm_real_driver/msg/direct_drive.hpp>
-#include <rover_arm_real_driver/srv/arm_handoff.hpp>
-#include <rover_arm_real_driver/srv/arm_trajectory_gate.hpp>
+#include <chasmata_arm_real_driver/msg/direct_drive.hpp>
+#include <chasmata_arm_real_driver/srv/arm_handoff.hpp>
+#include <chasmata_arm_real_driver/srv/arm_trajectory_gate.hpp>
 #include <sensor_msgs/msg/joy.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/string.hpp>
@@ -18,7 +18,7 @@
 #include "rover/rover_node.hpp"
 using namespace std::chrono_literals;
 using Trajectory = control_msgs::action::FollowJointTrajectory;
-using Handoff = rover_arm_real_driver::srv::ArmHandoff;
+using Handoff = chasmata_arm_real_driver::srv::ArmHandoff;
 using List = controller_manager_msgs::srv::ListControllers;
 using Status = shared_telemetry_interfaces::msg::ArmControlStatus;
 using ServerGoal = rclcpp_action::ServerGoalHandle<Trajectory>;
@@ -70,16 +70,16 @@ TEST(PositionArmBackend, HandoffsGateGoalsAndPreserveWristOwnership)
     };
   handoff = driver->create_service<Handoff>("/arm/control/handoff", handoff_callback);
   unsigned hold_requests = 0, enable_requests = 0;
-  auto gate = driver->create_service<rover_arm_real_driver::srv::ArmTrajectoryGate>("/arm/control/trajectory_gate",
-    [&](const rover_arm_real_driver::srv::ArmTrajectoryGate::Request::SharedPtr req,
-       rover_arm_real_driver::srv::ArmTrajectoryGate::Response::SharedPtr response) {
+  auto gate = driver->create_service<chasmata_arm_real_driver::srv::ArmTrajectoryGate>("/arm/control/trajectory_gate",
+    [&](const chasmata_arm_real_driver::srv::ArmTrajectoryGate::Request::SharedPtr req,
+       chasmata_arm_real_driver::srv::ArmTrajectoryGate::Response::SharedPtr response) {
       if (req->enable) ++enable_requests; else ++hold_requests;
       response->success = true;
     });
   std::map<uint32_t, double> commands;
   bool acknowledge_direct = true;
-  auto command_sub = driver->create_subscription<rover_arm_real_driver::msg::DirectDrive>("/arm/direct_drive", 32,
-    [&](const rover_arm_real_driver::msg::DirectDrive & msg) {
+  auto command_sub = driver->create_subscription<chasmata_arm_real_driver::msg::DirectDrive>("/arm/direct_drive", 32,
+    [&](const chasmata_arm_real_driver::msg::DirectDrive & msg) {
       commands[msg.id] = msg.value;
       for (size_t i = 0; i < status.joint_can_ids.size(); ++i)
         if (acknowledge_direct && status.joint_can_ids[i] == msg.id) status.direct_request_ids[i] = msg.request_id;

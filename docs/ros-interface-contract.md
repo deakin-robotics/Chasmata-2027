@@ -311,7 +311,7 @@ mock driver integrates the latest setpoint at its 10 Hz state update.
 topic: /arm/driver/joint_commands
 type: shared_arm_interfaces/msg/ArmJointCommand
 publisher: Rover Control
-subscriber: rover_arm_mock_driver
+subscriber: chasmata_arm_mock_driver
 contract:
   position_joint_names: {type: string[]}
   positions: {type: float64[], unit: rad}
@@ -356,9 +356,9 @@ and the gated trajectory action instead of this mock-driver command topic.
 
 ```yaml
 topic: /arm/direct_drive
-type: rover_arm_real_driver/msg/DirectDrive
+type: chasmata_arm_real_driver/msg/DirectDrive
 publisher: Rover Control real ARM backend
-subscriber: rover_arm_real_driver ArmHardwareInterface
+subscriber: chasmata_arm_real_driver ArmHardwareInterface
 contract:
   id: {type: uint32, meaning: configured_motor_CAN_ID}
   mode: {type: uint8, enum: [CONTROLLER, POSITION, SPEED]}
@@ -377,7 +377,7 @@ purpose: Sends the real ARM backend's per-motor manual command to the driver.
 topic: /arm/control/lease
 type: std_msgs/msg/UInt64
 publisher: Rover Control real ARM backend
-subscriber: rover_arm_real_driver ArmHardwareInterface
+subscriber: chasmata_arm_real_driver ArmHardwareInterface
 contract:
   data: {type: uint64, meaning: current_arm_ownership_token}
 behavior:
@@ -391,7 +391,7 @@ purpose: Keeps the real ARM driver's current Rover-owned control session active.
 ```yaml
 topic: /arm/control/status
 type: shared_telemetry_interfaces/msg/ArmControlStatus
-publisher: rover_arm_real_driver ArmHardwareInterface
+publisher: chasmata_arm_real_driver ArmHardwareInterface
 subscriber: Rover Control real ARM backend
 contract: ArmControlStatus message fields.
 behavior:
@@ -601,7 +601,7 @@ Mock fault injection is a mock-only service:
 
 ```yaml
 service: /mock/arm/set_fault
-type: rover_arm_mock_driver/srv/SetFault
+type: chasmata_arm_mock_driver/srv/SetFault
 request: {motor_id: 1..6, fault_bits: 0..255}
 response: {success: bool, message: string}
 behavior: fault_bits_zero_clears_the_motor_fault

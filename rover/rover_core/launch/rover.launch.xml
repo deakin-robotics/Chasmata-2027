@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <launch>
   <arg name="arm_manual_config" default="$(find-pkg-share rover_core)/config/arm_manual.example.yaml"/>
-  <arg name="arm_mock_config" default="$(find-pkg-share rover_arm_mock_driver)/config/mock_arm.yaml"/>
+  <arg name="arm_mock_config" default="$(find-pkg-share chasmata_arm_mock_driver)/config/mock_arm.yaml"/>
   <arg name="arm_backend" default="mock"/>
   <arg name="drive_backend" default="mock"/>
   <arg name="drive_max_wheel_speed" default="$(env DRIVE_MAX_WHEEL_SPEED 0.0)"/>
@@ -15,11 +15,11 @@
     <param name="drive_wheel_radius" value="$(var drive_wheel_radius)" type="float"/>
     <param name="drive_wheel_separation" value="$(var drive_wheel_separation)" type="float"/>
   </node>
-  <node pkg="rover_arm_mock_driver" exec="rover_arm_mock_driver" name="rover_arm_mock_driver" output="screen"
+  <node pkg="chasmata_arm_mock_driver" exec="rover_arm_mock_driver" name="rover_arm_mock_driver" output="screen"
         if="$(eval &quot;'$(var arm_backend)' == 'mock'&quot;)">
     <param from="$(var arm_mock_config)"/>
   </node>
-  <node pkg="rover_drivetrain_mock_driver" exec="rover_drivetrain_mock_driver"
+  <node pkg="chasmata_drivetrain_mock_driver" exec="rover_drivetrain_mock_driver"
         name="rover_drivetrain_mock_driver" output="screen"
         if="$(eval &quot;'$(var drive_backend)' == 'mock'&quot;)"/>
   <node pkg="shared_ecam_alerts" exec="ecam_alert_aggregator" name="ecam_alert_aggregator_rover" output="screen">

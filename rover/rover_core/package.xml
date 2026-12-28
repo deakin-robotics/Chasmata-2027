@@ -7,12 +7,12 @@
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
-  <depend>rover_arm_mock_driver</depend>
+  <depend>chasmata_arm_mock_driver</depend>
   <depend>rover_arm_interfaces</depend>
   <depend>action_msgs</depend>
   <depend>control_msgs</depend>
   <depend>can_msgs</depend>
-  <depend>rover_arm_real_driver</depend>
+  <depend>chasmata_arm_real_driver</depend>
   <depend>geometry_msgs</depend>
   <depend>nav_msgs</depend>
   <depend>controller_manager_msgs</depend>

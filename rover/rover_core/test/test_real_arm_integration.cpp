@@ -1,7 +1,7 @@
 #include <chrono>
 #include <thread>
 #include <gtest/gtest.h>
-#include <rover_arm_real_driver/arm_hardware_interface.hpp>
+#include <chasmata_arm_real_driver/arm_hardware_interface.hpp>
 #include <controller_manager_msgs/srv/list_controllers.hpp>
 #include <control_msgs/action/follow_joint_trajectory.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
@@ -11,7 +11,7 @@
 #include "rover/rover_node.hpp"
 
 using namespace std::chrono_literals;
-class IntegrationHardware : public rover_arm_real_driver::ArmHardwareInterface {
+class IntegrationHardware : public chasmata_arm_real_driver::ArmHardwareInterface {
 public:
   rclcpp::Node::SharedPtr node;
   rclcpp::Node::SharedPtr get_node() const override { return node; }
@@ -49,8 +49,8 @@ TEST(RealArmIntegration, ManualUsesDriverFeedbackAndStopsWhenInputExpires)
   double last_direct = 0;
   uint32_t direct_id = 0;
   uint8_t direct_mode = 0;
-  auto command_sub = hw.node->create_subscription<rover_arm_real_driver::msg::DirectDrive>("/arm/direct_drive", 32,
-    [&](const rover_arm_real_driver::msg::DirectDrive & cmd) { last_direct = cmd.value; direct_id = cmd.id; direct_mode = cmd.mode; });
+  auto command_sub = hw.node->create_subscription<chasmata_arm_real_driver::msg::DirectDrive>("/arm/direct_drive", 32,
+    [&](const chasmata_arm_real_driver::msg::DirectDrive & cmd) { last_direct = cmd.value; direct_id = cmd.id; direct_mode = cmd.mode; });
   auto tx = hw.node->create_subscription<can_msgs::msg::Frame>("/socketcan_bridge/tx", 100,
     [&](const can_msgs::msg::Frame & msg) {
       ++tx_count;

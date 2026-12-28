@@ -19,7 +19,7 @@ RealArmBackend::RealArmBackend(rclcpp::Node & node)
   if (values.size() != names.size() || std::any_of(values.begin(), values.end(), [](double v) { return !std::isfinite(v) || v <= 0.0; }))
     throw std::invalid_argument("arm_manual_speed_rpm must contain six positive finite RPM values");
   std::copy(values.begin(), values.end(), speeds_.begin());
-  command_ = node.create_publisher<rover_arm_real_driver::msg::DirectDrive>("/arm/direct_drive", rclcpp::QoS(32));
+  command_ = node.create_publisher<chasmata_arm_real_driver::msg::DirectDrive>("/arm/direct_drive", rclcpp::QoS(32));
   lease_ = node.create_publisher<std_msgs::msg::UInt64>("/arm/control/lease", 10);
   status_sub_ = node.create_subscription<Status>("/arm/control/status", rclcpp::QoS(10).reliable(),
     [this](const Status & status) { on_status(status); });
@@ -154,8 +154,8 @@ void RealArmBackend::send(bool neutral, bool wrist_only)
     if (found == names.end() || i >= status_.joint_can_ids.size()) continue;
     const auto index = static_cast<size_t>(found - names.begin());
     if (wrist_only && index < 3) continue;
-    rover_arm_real_driver::msg::DirectDrive msg;
-    msg.id = status_.joint_can_ids[i]; msg.mode = rover_arm_real_driver::msg::DirectDrive::SPEED;
+    chasmata_arm_real_driver::msg::DirectDrive msg;
+    msg.id = status_.joint_can_ids[i]; msg.mode = chasmata_arm_real_driver::msg::DirectDrive::SPEED;
     msg.value = neutral ? 0.0 : axes_[index] * speeds_[index]; msg.request_id = request_id_;
     command_->publish(msg);
   }

@@ -23,7 +23,7 @@
 #include <shared_telemetry_interfaces/msg/ecam_alert_source_snapshot.hpp>
 #include <shared_arm_interfaces/msg/arm_joint_command.hpp>
 #include <trajectory_msgs/msg/joint_trajectory_point.hpp>
-#include <rover_arm_mock_driver/rover_arm_mock_driver.hpp>
+#include <chasmata_arm_mock_driver/chasmata_arm_mock_driver.hpp>
 
 #include "rover/rover_node.hpp"
 #include "rover/drive_backend.hpp"
@@ -47,7 +47,7 @@ protected:
   void SetUp() override
   {
     rover_ = make_rover();
-    arm_driver_ = std::make_shared<rover_arm_mock_driver::ArmMockDriver>();
+    arm_driver_ = std::make_shared<chasmata_arm_mock_driver::ArmMockDriver>();
     client_ = std::make_shared<rclcpp::Node>("rover_integration_client");
     command_publisher_ = client_->create_publisher<shared_arm_interfaces::msg::ArmJointCommand>(
       "/arm/driver/joint_commands", 1);
@@ -112,7 +112,7 @@ protected:
 
   rclcpp::executors::SingleThreadedExecutor executor_;
   std::shared_ptr<rclcpp::Node> rover_, client_;
-  std::shared_ptr<rover_arm_mock_driver::ArmMockDriver> arm_driver_;
+  std::shared_ptr<chasmata_arm_mock_driver::ArmMockDriver> arm_driver_;
   rclcpp::Publisher<shared_arm_interfaces::msg::ArmJointCommand>::SharedPtr command_publisher_;
   rclcpp::Publisher<sensor_msgs::msg::Joy>::SharedPtr joy_publisher_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr lock_publisher_;
@@ -132,7 +132,7 @@ protected:
 TEST_F(RoverIntegrationTest, MockSubsystemFaultsRaiseAndClearEcam)
 {
   auto drive = client_->create_publisher<rover_drivetrain_interfaces::msg::DrivetrainTelemetry>("/drivetrain/telemetry/rover", 10);
-  auto arm = client_->create_client<rover_arm_mock_driver::srv::SetFault>("/mock/arm/set_fault");
+  auto arm = client_->create_client<chasmata_arm_mock_driver::srv::SetFault>("/mock/arm/set_fault");
   std::vector<std::string> codes;
   auto alerts = client_->create_subscription<shared_telemetry_interfaces::msg::EcamAlertSourceSnapshot>(
     "/ecam/alerts/source", rclcpp::QoS(1).reliable().transient_local(),
@@ -142,7 +142,7 @@ TEST_F(RoverIntegrationTest, MockSubsystemFaultsRaiseAndClearEcam)
   drive_fault.wheels[0].raw_fault_valid = true; drive_fault.wheels[0].raw_fault = 2;
   ASSERT_TRUE(wait_for([&] { return arm->service_is_ready(); }, 2s));
   auto set_fault = [&](std::uint8_t bits) {
-    auto request = std::make_shared<rover_arm_mock_driver::srv::SetFault::Request>();
+    auto request = std::make_shared<chasmata_arm_mock_driver::srv::SetFault::Request>();
     request->motor_id = 1; request->fault_bits = bits;
     arm->async_send_request(request);
   };

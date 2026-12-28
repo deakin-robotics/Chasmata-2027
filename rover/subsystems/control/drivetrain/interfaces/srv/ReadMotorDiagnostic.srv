@@ -1,5 +1,5 @@
 # Read-only raw Modbus probing for workshop bring-up. Function code 03 only.
-# Register meanings: rover_drivetrain_real_driver/docs/BLD305S_REGISTERS.md
+# Register meanings: chasmata_drivetrain_real_driver/docs/BLD305S_REGISTERS.md
 # (manual-cited, not bench-verified). Any other selector is rejected unsent.
 string bus                # must be "drivetrain" (one shared RS485 adapter)
 uint8 address

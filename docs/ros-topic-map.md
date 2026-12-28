@@ -31,7 +31,7 @@ flowchart LR
 | Direction | Topic | Type | Purpose |
 | --- | --- | --- | --- |
 | Rover → mock driver | `/arm/driver/joint_commands` | `shared_arm_interfaces/msg/ArmJointCommand` | Combined per-joint position targets and velocity setpoints. |
-| Rover → real driver | `/arm/direct_drive` | `rover_arm_real_driver/msg/DirectDrive` | Real driver's per-motor manual command. |
+| Rover → real driver | `/arm/direct_drive` | `chasmata_arm_real_driver/msg/DirectDrive` | Real driver's per-motor manual command. |
 | Rover → real driver | `/arm/control/lease` | `std_msgs/msg/UInt64` | Keeps Rover's real-driver control session active. |
 | Rover → selected driver | `/arm/driver/high_rate_enabled` | `std_msgs/msg/Bool` | Enables or stops the driver's high-rate aggregate GUI telemetry. Rover sets this from active GUI demand leases. |
 | Driver → Rover | `/arm/control/status` | `shared_telemetry_interfaces/msg/ArmControlStatus` | Readiness, health, ownership, feedback freshness, and command acknowledgement status. |

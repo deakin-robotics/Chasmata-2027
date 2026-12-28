@@ -13,9 +13,9 @@
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/u_int8.hpp>
 #include <std_msgs/msg/u_int64.hpp>
-#include <rover_arm_real_driver/msg/direct_drive.hpp>
-#include <rover_arm_real_driver/srv/arm_handoff.hpp>
-#include <rover_arm_real_driver/srv/arm_trajectory_gate.hpp>
+#include <chasmata_arm_real_driver/msg/direct_drive.hpp>
+#include <chasmata_arm_real_driver/srv/arm_handoff.hpp>
+#include <chasmata_arm_real_driver/srv/arm_trajectory_gate.hpp>
 #include <shared_telemetry_interfaces/msg/arm_control_status.hpp>
 #include "rover/arm_backend.hpp"
 
@@ -34,9 +34,9 @@ public:
 private:
   using Clock = std::chrono::steady_clock;
   using Status = shared_telemetry_interfaces::msg::ArmControlStatus;
-  using Handoff = rover_arm_real_driver::srv::ArmHandoff;
+  using Handoff = chasmata_arm_real_driver::srv::ArmHandoff;
   using List = controller_manager_msgs::srv::ListControllers;
-  using Gate = rover_arm_real_driver::srv::ArmTrajectoryGate;
+  using Gate = chasmata_arm_real_driver::srv::ArmTrajectoryGate;
   using Trajectory = control_msgs::action::FollowJointTrajectory;
   using ServerGoal = rclcpp_action::ServerGoalHandle<Trajectory>;
   using ClientGoal = rclcpp_action::ClientGoalHandle<Trajectory>;
@@ -60,7 +60,7 @@ private:
   void forward_goal(const std::shared_ptr<ServerGoal> goal);
   void cancel_trajectory();
   void abort_trajectory(const std::string & reason);
-  rclcpp::Publisher<rover_arm_real_driver::msg::DirectDrive>::SharedPtr command_;
+  rclcpp::Publisher<chasmata_arm_real_driver::msg::DirectDrive>::SharedPtr command_;
   rclcpp::Publisher<std_msgs::msg::UInt64>::SharedPtr lease_;
   rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr orientation_publisher_;
   rclcpp::Subscription<Status>::SharedPtr status_sub_;

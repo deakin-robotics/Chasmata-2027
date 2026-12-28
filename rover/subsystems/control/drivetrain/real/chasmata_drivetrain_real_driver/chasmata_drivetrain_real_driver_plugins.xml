@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+
+<library path="chasmata_drivetrain_real_driver">
+  <class
+    name="chasmata_drivetrain_real_driver/RoverHardwareInterface"
+    type="chasmata_drivetrain_real_driver::RoverHardwareInterface"
+    base_class_type="hardware_interface::SystemInterface">
+
+    <description>
+      ros2_control SystemInterface for the rover four-wheel drivetrain using
+      BLD-305S motor controllers over one shared Modbus RTU RS485 bus.
+    </description>
+  </class>
+</library>
