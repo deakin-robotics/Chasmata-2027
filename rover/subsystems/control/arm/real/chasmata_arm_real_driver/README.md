@@ -50,12 +50,12 @@ Direct modes: `CONTROLLER=0` releases direct control; `POSITION=1` commands the 
 
 ## Container and build
 
-On the Linux host, open this repository in VS Code and select **Dev Containers: Rebuild and Reopen in Container**. The container uses ROS 2 Jazzy, host networking and privileged device access. It includes CAN tools, serial support and the arm build dependencies. Connect the CAN adapter or Arduino before starting the container. If a serial port is inaccessible, check its host ownership/group and container access; the container user belongs to `dialout`.
+On the Linux host, open the `rover/` directory in VS Code and select **Dev Containers: Rebuild and Reopen in Container**. The container uses ROS 2 Jazzy, host networking and privileged device access. It includes CAN tools, serial support and the arm build dependencies. Connect the CAN adapter or Arduino before starting the container. If a serial port is inaccessible, check its host ownership/group and container access; the container user belongs to `dialout`.
 
 Alternatively, from the repository root on the host:
 
 ```bash
-docker build -t chasmata-arm-test .devcontainer
+docker build -t chasmata-arm-test rover/.devcontainer
 docker run --rm -it --privileged --network host \
   --mount type=bind,source="$PWD",target=/source \
   --workdir /source chasmata-arm-test bash
