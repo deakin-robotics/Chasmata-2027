@@ -137,7 +137,7 @@ export class ArmIkCoordinator {
     this.statusState.set('idle');
   }
 
-  /** Switches MoveIt2's ownership of the wrist orientation. */
+  /** Changes the requested wrist orientation lock state. */
   setOrientationMode(mode: ArmOrientationMode): boolean {
     if (mode === this.orientationModeState() && (mode === 'unlocked' || this.orientationCaptured)) {
       return true;

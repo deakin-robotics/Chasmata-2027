@@ -176,7 +176,7 @@ Recommended implementation:
 
 ### P0: Trajectory success must require measured convergence
 
-**Primary file:** [arm controller configuration](../real/rover_ws/src/chasmata_arm_real_driver/config/arm_controllers.yaml).
+**Primary file:** [arm controller configuration](../real/chasmata_arm_real_driver/config/arm_controllers.yaml).
 
 The configuration supplies a stopped-velocity tolerance but no per-joint path or goal position tolerances. The installed controller documents zero as the default for those tolerances, meaning no enforcement. The test action client did not provide its own position tolerances.
 
@@ -191,7 +191,7 @@ Recommended implementation:
 
 ### P1: Repair deterministic driver tests
 
-**Primary file:** [direct-drive tests](../real/rover_ws/src/chasmata_arm_real_driver/test/test_direct_drive.cpp).
+**Primary file:** [real driver joint-command tests](../real/chasmata_arm_real_driver/test/test_arm_joint_command.cpp).
 
 Separate status-request observations from motion-command observations by CAN command byte and joint ID. Drain the executor at explicit phase boundaries, or wait for the expected semantic event with a bounded deadline. Avoid fixing the assertion by merely changing `2` to `6`: that would retain the scheduling dependency and obscure what is actually being asserted.
 
@@ -201,7 +201,7 @@ After repairing the fixture, rerun existing tests for command persistence, inval
 
 ### P1: Make freshness and recovery observable
 
-**Primary file:** [hardware interface](../real/rover_ws/src/chasmata_arm_real_driver/src/arm_hardware_interface.cpp).
+**Primary file:** [hardware interface](../real/chasmata_arm_real_driver/src/arm_hardware_interface.cpp).
 
 Retain the existing startup inhibition, explicit E-stop state, 250 ms feedback checks, and explicit rearming behavior. Expand diagnostics to identify the affected joint and missing status type, and distinguish transport loss from out-of-range or ambiguous encoder feedback. Publish feedback ages and transition reasons where useful to operators and tests.
 
@@ -235,7 +235,7 @@ docker exec chasmata-mock-verify bash -lc '
   source /opt/ros/jazzy/setup.bash
   mkdir -p /tmp/verify_ws
   cd /tmp/verify_ws
-  colcon build --base-paths /source/rover/subsystems/control/arm/real/rover_ws/src \
+  colcon build --base-paths /source/rover/subsystems/control/arm/real/src \
     /source/rover/subsystems/control/drivetrain /source/interfaces \
     --packages-up-to chasmata_arm_real_driver chasmata_drivetrain_real_driver --parallel-workers 2
 '
@@ -275,7 +275,7 @@ Run the existing unit tests separately:
 docker exec chasmata-mock-verify bash -lc '
   source /tmp/verify_ws/install/setup.bash
   cd /tmp/verify_ws
-  colcon test --base-paths /source/rover/subsystems/control/arm/real/rover_ws/src \
+  colcon test --base-paths /source/rover/subsystems/control/arm/real/src \
     /source/rover/subsystems/control/drivetrain /source/interfaces \
     --packages-select chasmata_arm_real_driver chasmata_drivetrain_real_driver
   colcon test-result --verbose

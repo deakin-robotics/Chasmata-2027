@@ -1,0 +1,54 @@
+name: Rover Drivetrain Pull Request Build
+
+on:
+  pull_request:
+    paths:
+      - 'rover/subsystems/control/drivetrain/**'
+      - 'rover/shared/shared_ecam_alerts/**'
+      - 'interfaces/**'
+      - '.github/docker/rover-driver-tests.Dockerfile'
+      - '.github/workflows/rover-drivetrain-pr-build.yml'
+
+jobs:
+  test-drivetrain-drivers:
+    name: Test Drivetrain Drivers
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build driver test image
+        run: docker build -f .github/docker/rover-driver-tests.Dockerfile -t rover-drivetrain-tests-ci .
+
+      - name: Run drivetrain suites
+        shell: bash
+        run: |
+          docker run --name rover-drivetrain-tests-ci -e ROS_DOMAIN_ID=150 --entrypoint /bin/bash rover-drivetrain-tests-ci -lc 'set +e
+          source /opt/ros/jazzy/setup.bash
+          source /workspace/install/setup.bash
+          cd /workspace
+          colcon test --executor sequential --packages-select chasmata_drivetrain_real_driver chasmata_drivetrain_mock_driver --event-handlers console_direct+
+          test_status=$?
+          colcon test-result --verbose
+          result_status=$?
+          if [ "$test_status" -ne 0 ] || [ "$result_status" -ne 0 ]; then exit 1; fi'
+
+      - name: Collect drivetrain test results
+        if: always()
+        shell: bash
+        run: |
+          if docker container inspect rover-drivetrain-tests-ci >/dev/null 2>&1; then
+            for package in chasmata_drivetrain_real_driver chasmata_drivetrain_mock_driver; do
+              mkdir -p "$RUNNER_TEMP/drivetrain-test-results/$package"
+              docker cp "rover-drivetrain-tests-ci:/workspace/build/$package/test_results/." "$RUNNER_TEMP/drivetrain-test-results/$package/" 2>/dev/null || true
+            done
+          fi
+
+      - name: Upload drivetrain test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: drivetrain-driver-test-results
+          path: ${{ runner.temp }}/drivetrain-test-results/**
+          if-no-files-found: ignore

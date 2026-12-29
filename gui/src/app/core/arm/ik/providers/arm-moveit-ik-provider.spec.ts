@@ -107,7 +107,7 @@ describe('ArmMoveItIkProvider', () => {
     expect(provider.executionStatus()).toBe('succeeded');
   });
 
-  it('synchronizes orientation ownership without publishing a target', () => {
+  it('sends orientation lock state without publishing a target', () => {
     provider.synchronizeOrientationLock(false);
 
     expect(rosMocks.sentMessages).toContainEqual(expect.objectContaining({

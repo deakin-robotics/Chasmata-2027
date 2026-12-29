@@ -49,6 +49,10 @@ telemetry. A superseded GUI request resolves without becoming `INVALID`.
 `true` selects LOCKED. Changing the lock state cancels the active trajectory
 and causes the current target to be replanned.
 
+Rover Core reports the effective lock state on `/arm/ik/orientation_lock/state`
+as `std_msgs/Bool`. The BaseStation MoveIt bridge waits for a fresh matching
+state before planning and before sending a trajectory.
+
 In UNLOCKED mode, MoveIt2 uses the `position_arm` group and sends a partial
 J1-J3 trajectory. The operator independently controls J4-J6 through
 `/arm/control/joy`. Pressing L3 toggles the local orientation state while Position mode

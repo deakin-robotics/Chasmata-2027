@@ -1,0 +1,54 @@
+name: Rover Arm Pull Request Build
+
+on:
+  pull_request:
+    paths:
+      - 'rover/subsystems/control/arm/**'
+      - 'rover/shared/shared_ecam_alerts/**'
+      - 'interfaces/**'
+      - '.github/docker/rover-driver-tests.Dockerfile'
+      - '.github/workflows/rover-arm-pr-build.yml'
+
+jobs:
+  test-arm-drivers:
+    name: Test Arm Drivers
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build driver test image
+        run: docker build -f .github/docker/rover-driver-tests.Dockerfile -t rover-arm-tests-ci .
+
+      - name: Run arm suites
+        shell: bash
+        run: |
+          docker run --name rover-arm-tests-ci -e ROS_DOMAIN_ID=149 --entrypoint /bin/bash rover-arm-tests-ci -lc 'set +e
+          source /opt/ros/jazzy/setup.bash
+          source /workspace/install/setup.bash
+          cd /workspace
+          colcon test --executor sequential --packages-select chasmata_arm_real_driver chasmata_arm_mock_driver --event-handlers console_direct+
+          test_status=$?
+          colcon test-result --verbose
+          result_status=$?
+          if [ "$test_status" -ne 0 ] || [ "$result_status" -ne 0 ]; then exit 1; fi'
+
+      - name: Collect arm test results
+        if: always()
+        shell: bash
+        run: |
+          if docker container inspect rover-arm-tests-ci >/dev/null 2>&1; then
+            for package in chasmata_arm_real_driver chasmata_arm_mock_driver; do
+              mkdir -p "$RUNNER_TEMP/arm-test-results/$package"
+              docker cp "rover-arm-tests-ci:/workspace/build/$package/test_results/." "$RUNNER_TEMP/arm-test-results/$package/" 2>/dev/null || true
+            done
+          fi
+
+      - name: Upload arm test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm-driver-test-results
+          path: ${{ runner.temp }}/arm-test-results/**
+          if-no-files-found: ignore

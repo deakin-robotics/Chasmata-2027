@@ -14,22 +14,23 @@
 
   <!-- Runtime dependencies -->
   <depend>rclcpp</depend>
+  <depend>rcl_interfaces</depend>
   <depend>rclcpp_lifecycle</depend>
   <depend>can_msgs</depend>
   <depend>diagnostic_msgs</depend>
   <depend>rover_arm_interfaces</depend>
   <depend>std_msgs</depend>
   <depend>std_srvs</depend>
-  <depend>action_msgs</depend>
   <depend>urdf</depend>
   <depend>shared_telemetry_interfaces</depend>
+  <depend>shared_arm_interfaces</depend>
   <depend>shared_ecam_alerts</depend>
   <depend>hardware_interface</depend>
   <depend>pluginlib</depend>
   <depend>joint_state_broadcaster</depend>
-  <depend>joint_trajectory_controller</depend>
   <exec_depend>controller_manager</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>ros2topic</exec_depend>
   <exec_depend>nobleo_socketcan_bridge</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>ament_index_python</exec_depend>

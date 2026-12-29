@@ -6,7 +6,6 @@ on:
       - 'basestation/**'
       - 'interfaces/**'
       - 'gui/**'
-      - 'rover/rover_core/**'
       - 'rover/shared/shared_ecam_alerts/**'
       - '.github/workflows/basestation-pr-build.yml'
 

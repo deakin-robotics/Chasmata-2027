@@ -2,7 +2,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -11,7 +12,9 @@ def launch_stack(context):
     pkg_share = get_package_share_directory('chasmata_arm_real_driver')
 
     urdf_file = LaunchConfiguration('urdf').perform(context)
-    controller_config = LaunchConfiguration('controllers').perform(context)
+    arm_config = LaunchConfiguration('config').perform(context)
+    if not os.path.isfile(arm_config):
+        raise FileNotFoundError(f'Arm driver configuration not found: {arm_config}')
 
     # controller_manager expects the URDF *contents* (string) on the
     # robot_description parameter - not a file path. Passing a path makes it
@@ -42,7 +45,7 @@ def launch_stack(context):
             ],
             parameters=[
                 {'robot_description': robot_description},
-                controller_config,
+                arm_config,
             ],
             output='screen',
         ),
@@ -52,12 +55,6 @@ def launch_stack(context):
             executable='spawner',
             arguments=['joint_state_broadcaster'],
         ),
-        # Spawn arm controller
-        Node(
-            package='controller_manager',
-            executable='spawner',
-            arguments=['arm_real_controller'],
-        ),
     ]
 
 
@@ -65,6 +62,22 @@ def generate_launch_description():
     share = get_package_share_directory('chasmata_arm_real_driver')
     return LaunchDescription([
         DeclareLaunchArgument('urdf', default_value=os.path.join(share, 'urdf', 'robot_arm.urdf')),
-        DeclareLaunchArgument('controllers', default_value=os.path.join(share, 'config', 'arm_controllers.yaml')),
+        DeclareLaunchArgument('config', default_value=os.path.join(share, 'config', 'arm_config.yaml')),
+        DeclareLaunchArgument(
+            'bench_test', default_value='false', choices=['true', 'false'],
+            description='Publish simulated E-stop clear and heartbeat for an isolated bench test.',
+        ),
+        ExecuteProcess(
+            cmd=['ros2', 'topic', 'pub', '--rate', '10',
+                 '/estop', 'std_msgs/msg/Bool', '{data: false}'],
+            condition=IfCondition(LaunchConfiguration('bench_test')),
+            output='screen',
+        ),
+        ExecuteProcess(
+            cmd=['ros2', 'topic', 'pub', '--rate', '10',
+                 '/basestation/heartbeat', 'std_msgs/msg/Empty', '{}'],
+            condition=IfCondition(LaunchConfiguration('bench_test')),
+            output='screen',
+        ),
         OpaqueFunction(function=launch_stack),
     ])

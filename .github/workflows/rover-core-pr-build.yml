@@ -1,15 +1,15 @@
-name: Rover Pull Request Build
+name: Rover Core Pull Request Build
 
 on:
   pull_request:
     paths:
       - 'rover/**'
       - 'interfaces/**'
+      - '.github/workflows/rover-core-pr-build.yml'
 
 jobs:
-  # Check the mock simulator, ROS interfaces, and ECAM aggregation and failover.
-  test-rover:
-    name: Test Rover
+  test-rover-core:
+    name: Test Rover Core
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -19,16 +19,15 @@ jobs:
       - name: Build mock rover image
         run: docker build -f rover/rover_core/Dockerfile -t rover-ci .
 
-      # Run the package suites and fail the job if either the runner or a test fails.
       - name: Run ROS tests
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/rover-test-results"
-          docker run --name rover-ci-tests rover-ci 'set +e
+          docker run --name rover-ci-tests --entrypoint /bin/bash rover-ci -lc 'set +e
           source /opt/ros/jazzy/setup.bash
           source /workspace/install/setup.bash
           cd /workspace
-          colcon test --packages-select shared_arm_interfaces shared_telemetry_interfaces shared_ecam_alerts rover_core --event-handlers console_direct+
+          colcon test --executor sequential --packages-select shared_arm_interfaces shared_telemetry_interfaces shared_ecam_alerts rover_core --event-handlers console_direct+
           test_status=$?
           colcon test-result --verbose
           result_status=$?
@@ -49,21 +48,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rover-test-results
+          name: rover-core-test-results
           path: ${{ runner.temp }}/rover-test-results/**
           if-no-files-found: ignore
-
-  # Check that all mock camera publishers recover after a gateway restart.
-  test-camera:
-    name: Test Rover Cameras
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Build mock camera image
-        run: docker build -f rover/subsystems/camera/Dockerfile.media-source -t rover-camera-ci .
-
-      - name: Verify camera recovery after gateway restart
-        run: bash .github/scripts/test-mock-camera-recovery.sh

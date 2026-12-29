@@ -11,6 +11,7 @@
   <depend>urdf</depend>
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
   <depend>shared_telemetry_interfaces</depend>
   <depend>shared_arm_interfaces</depend>
   <depend>rover_arm_interfaces</depend>

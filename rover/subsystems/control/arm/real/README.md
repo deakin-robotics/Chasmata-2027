@@ -1,3 +1,3 @@
-# Real arm driver workspace
+# Real arm driver packages
 
-The existing ros2_control and CAN arm stack lives in `rover_ws/`. Its packages and source contents are preserved from the former `subsystems/control/arm/rover_ws` location. Start with `rover_ws/src/chasmata_arm_real_driver/README.md` for operation and commissioning.
+The real arm packages live directly under this directory. The main `chasmata_arm_real_driver` package provides the ros2_control and CAN arm driver. `rover_arm_interfaces` defines arm telemetry messages, `rover_end_effector_driver` controls the end effector, and `nobleo_socketcan_bridge` provides the upstream SocketCAN bridge. Start with [the driver guide](chasmata_arm_real_driver/README.md) for operation and commissioning.

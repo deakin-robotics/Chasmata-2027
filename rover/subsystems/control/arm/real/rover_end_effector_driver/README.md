@@ -74,7 +74,7 @@ Make sure `rover_arm_interfaces` is built **first** (the driver includes
 `rover_arm_interfaces/msg/ee_command.hpp`):
 
 ```bash
-cd <your_ws>              # e.g. rover/subsystems/control/arm/rover_ws
+cd <your_ws>              # e.g. rover/subsystems/control/arm/real
 rosdep install --from-paths src --ignore-src -y
 colcon build --packages-select rover_arm_interfaces rover_end_effector_driver
 source install/setup.bash

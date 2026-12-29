@@ -19,9 +19,9 @@ flowchart LR
 
 | Direction | Topic | Type | Purpose |
 | --- | --- | --- | --- |
-| GUI → Rover | `/arm/control/joy` | `sensor_msgs/msg/Joy` | Manual arm input. |
-| GUI → Rover | `/fma/arm/request` | `std_msgs/msg/String` | Requests an arm mode such as `MANUAL` or `POSITION`. |
-| GUI → Rover | `/arm/override/request` | `std_msgs/msg/String` | Enables or disables the arm override. |
+| GUI → Rover Core | `/arm/control/joy` | `sensor_msgs/msg/Joy` | Manual arm input; Rover Core maps it to joint setpoints. |
+| GUI → Rover Core | `/fma/arm/request` | `std_msgs/msg/String` | Requests a Rover arm mode such as `MANUAL` or `POSITION`. |
+| GUI → Rover Core | `/arm/override/request` | `std_msgs/msg/String` | Enables or disables the arm override. |
 | GUI → Rover | `/arm/telemetry/high_rate_request` | `shared_telemetry_interfaces/msg/TelemetryDemand` | Renews or releases this GUI instance's request for detail-page telemetry. |
 | Driver → GUI | `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Detailed arm driver snapshot, up to 10 Hz while high-rate telemetry is enabled. |
 | Driver → GUI | `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Joint positions and velocities, published at 10 Hz. GUI mission control reads this feed directly. |
@@ -30,20 +30,21 @@ flowchart LR
 
 | Direction | Topic | Type | Purpose |
 | --- | --- | --- | --- |
-| Rover → mock driver | `/arm/driver/joint_commands` | `shared_arm_interfaces/msg/ArmJointCommand` | Combined per-joint position targets and velocity setpoints. |
-| Rover → real driver | `/arm/direct_drive` | `chasmata_arm_real_driver/msg/DirectDrive` | Real driver's per-motor manual command. |
-| Rover → real driver | `/arm/control/lease` | `std_msgs/msg/UInt64` | Keeps Rover's real-driver control session active. |
-| Rover → selected driver | `/arm/driver/high_rate_enabled` | `std_msgs/msg/Bool` | Enables or stops the driver's high-rate aggregate GUI telemetry. Rover sets this from active GUI demand leases. |
-| Driver → Rover | `/arm/control/status` | `shared_telemetry_interfaces/msg/ArmControlStatus` | Readiness, health, ownership, feedback freshness, and command acknowledgement status. |
-| Driver → Rover | `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver-assembled health snapshot used by Rover for monitoring and recovery. |
-| Driver → Rover and GUI mission control | `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Direct joint feedback used by Rover trajectory checks, MoveIt feedback, and GUI mission control. |
+| Rover Core → selected arm driver | `/arm/driver/joint_commands` | `shared_arm_interfaces/msg/ArmJointCommand` | Shared per-joint position targets in radians and velocity setpoints in radians per second. |
+| Rover Core → selected driver | `/arm/driver/high_rate_enabled` | `std_msgs/msg/Bool` | Enables or stops the driver's high-rate aggregate GUI telemetry from active GUI demand leases. |
+| Driver → Rover Core | `/arm/control/status` | `shared_telemetry_interfaces/msg/ArmControlStatus` | Readiness, health, feedback freshness, and safety inhibition. |
+| Driver → Rover Core | `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver-assembled health snapshot used by Rover for monitoring and recovery. |
+| Driver → Rover Core and GUI mission control | `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Joint feedback used by Rover trajectory checks, MoveIt, and GUI mission control. |
 | Driver → GUI ARM detail page | `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver-assembled detailed snapshot, enabled on demand. |
 
-The mock driver's command topic and the real driver's direct-drive topics are
-different. Rover uses the selected backend to send commands to the active
-driver. Both drivers publish the same telemetry interfaces. The aggregate
-messages do not duplicate joint positions or velocities; those come from
-`/arm/telemetry/joint_states`.
+Rover Core owns arm modes, orientation lock, joystick mapping, and trajectory
+validation and setpoint generation. The selected driver does not receive or
+interpret Rover modes; both drivers consume the same joint-command topic and
+apply their own execution and hardware-safety checks. `/arm/rearm` is the
+backend-neutral Core service; Core forwards it to the selected driver's
+`/arm/driver/rearm` service. Both drivers publish the same telemetry interfaces.
+The aggregate messages do not duplicate joint positions or velocities; those
+come from `/arm/telemetry/joint_states`.
 
 ### Arm positioning path
 
@@ -51,15 +52,14 @@ messages do not duplicate joint positions or velocities; those come from
 | --- | --- | --- |
 | GUI → BaseStation | `/arm/ik/target_pose` topic | Requests a MoveIt target pose. |
 | GUI → Rover and BaseStation | `/arm/ik/orientation_lock` topic | Chooses locked or unlocked positioning behavior. |
+| Rover Core → BaseStation | `/arm/ik/orientation_lock/state` topic | Confirms the effective lock state before MoveIt planning and execution. |
 | BaseStation → Rover | `/arm_controller/follow_joint_trajectory` action | Sends the planned trajectory to Rover Control. |
-| Rover → real driver | `/arm_real_controller/follow_joint_trajectory` action | Real backend forwards an accepted trajectory to the real controller. |
-| Rover → mock driver | `/arm/driver/joint_commands` topic | Mock backend sends trajectory position targets and manual or unlocked-wrist velocity setpoints. |
+| Rover Core → selected arm driver | `/arm/driver/joint_commands` topic | Sends trajectory position setpoints and manual or unlocked-wrist velocity setpoints to either backend. |
 | BaseStation → GUI | `/arm/ik/status` topic | Reports planning and execution progress. |
 
-The mock trajectory backend executes the action within Rover Control and sends
-setpoints to the mock driver. Both mock and real trajectory handling use the
-driver's joint feedback and control status to report execution success or
-failure.
+Rover Core hosts `/arm_controller/follow_joint_trajectory`, validates and
+executes the action, then sends setpoints on the shared driver topic. Both
+backends report joint feedback and driver safety status to Rover Core.
 
 ## Drivetrain
 

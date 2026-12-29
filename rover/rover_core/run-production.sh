@@ -64,12 +64,15 @@ import yaml
 
 try:
     root = '/etc/rover/arm'
-    with open(os.path.join(root, 'arm_hardware.yaml'), encoding='utf-8') as config_file:
+    config_path = os.path.join(root, 'arm_config.yaml')
+    with open(config_path, encoding='utf-8') as config_file:
         config = yaml.safe_load(config_file)
-    interface = config.get('can_interface') if isinstance(config, dict) else None
+    hardware = config.get('arm_hardware', {}) if isinstance(config, dict) else {}
+    hardware_parameters = hardware.get('ros__parameters', {}) if isinstance(hardware, dict) else {}
+    interface = hardware_parameters.get('can_interface') if isinstance(hardware_parameters, dict) else None
     if not isinstance(interface, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,15}', interface):
-        raise ValueError('can_interface must name the commissioned SocketCAN interface')
-    for name in ('arm_manual.yaml', 'robot_arm.urdf', 'arm_controllers.yaml'):
+        raise ValueError('arm_hardware.ros__parameters.can_interface must name the commissioned SocketCAN interface')
+    for name in ('robot_arm.urdf',):
         if not os.path.isfile(os.path.join(root, name)):
             raise ValueError(f'missing commissioned arm configuration: {name}')
     with open(f'/sys/class/net/{interface}/type', encoding='ascii') as interface_type:
@@ -95,9 +98,9 @@ fi
 if [[ "$ARM_BACKEND" == real ]]; then
   ros2 run nobleo_socketcan_bridge socketcan_bridge --ros-args -p interface:="$ARM_CAN_INTERFACE" &
   child_pids+=("$!")
-  ros2 launch chasmata_arm_real_driver arm_control.launch.py urdf:=/etc/rover/arm/robot_arm.urdf controllers:=/etc/rover/arm/arm_controllers.yaml &
+  ros2 launch chasmata_arm_real_driver arm_control.launch.py urdf:=/etc/rover/arm/robot_arm.urdf config:=/etc/rover/arm/arm_config.yaml &
   child_pids+=("$!")
-  ros2 launch rover_core rover.launch.xml drive_backend:="$DRIVE_BACKEND" arm_backend:=real arm_manual_config:=/etc/rover/arm/arm_manual.yaml &
+  ros2 launch rover_core rover.launch.xml drive_backend:="$DRIVE_BACKEND" arm_backend:=real arm_config:=/etc/rover/arm/arm_config.yaml &
 else
   ros2 launch rover_core rover.launch.xml drive_backend:="$DRIVE_BACKEND" arm_backend:=disabled &
 fi

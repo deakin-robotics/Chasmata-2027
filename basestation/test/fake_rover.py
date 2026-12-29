@@ -8,7 +8,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Bool, String, UInt8
+from std_msgs.msg import Bool, String
 
 
 class FakeRover(Node):
@@ -16,7 +16,7 @@ class FakeRover(Node):
         super().__init__("basestation_test_rover")
         self.behaviour = "abort"
         self.locked = False
-        self.ownership = self.create_publisher(UInt8, "/arm/ik/position_mode", 10)
+        self.orientation_lock_state = self.create_publisher(Bool, "/arm/ik/orientation_lock/state", 10)
         self.create_subscription(Bool, "/arm/ik/orientation_lock", self.set_lock, 10)
         self.joints = self.create_publisher(JointState, "/arm/telemetry/joint_states", 10)
         self.create_timer(0.1, self.publish_joints)
@@ -37,9 +37,9 @@ class FakeRover(Node):
         message.name = ["base_joint", "shoulder_joint", "elbow_joint", "yaw_joint", "pitch_joint", "roll_joint"]
         message.position = [0.0, 0.5, 0.5, 0.0, 0.0, 0.0]
         self.joints.publish(message)
-        ownership = UInt8()
-        ownership.data = 2 if self.locked else 1
-        self.ownership.publish(ownership)
+        state = Bool()
+        state.data = self.locked
+        self.orientation_lock_state.publish(state)
 
     def goal(self, request):
         return GoalResponse.REJECT if self.behaviour == "reject" else GoalResponse.ACCEPT

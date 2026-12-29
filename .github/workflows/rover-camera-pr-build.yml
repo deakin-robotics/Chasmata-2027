@@ -1,0 +1,22 @@
+name: Rover Camera Pull Request Build
+
+on:
+  pull_request:
+    paths:
+      - 'rover/subsystems/camera/**'
+      - '.github/workflows/rover-camera-pr-build.yml'
+
+jobs:
+  test-camera:
+    name: Test Rover Cameras
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build mock camera image
+        run: docker build -f rover/subsystems/camera/Dockerfile.media-source -t rover-camera-ci .
+
+      - name: Verify camera recovery after gateway restart
+        run: bash .github/scripts/test-mock-camera-recovery.sh

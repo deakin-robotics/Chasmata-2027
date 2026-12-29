@@ -1,5 +1,5 @@
-# Copy and set six positive, commissioned RPM limits before selecting the real arm.
-# Order: base, shoulder, elbow, yaw, pitch, roll. Zero intentionally disables startup.
+# Optional per-joint MANUAL speed limits in radians per second.
+# Order: base, shoulder, elbow, yaw, pitch, roll. Use values within driver limits.
 rover:
   ros__parameters:
-    arm_manual_speed_rpm: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    arm_manual_speed_rad_s: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5]

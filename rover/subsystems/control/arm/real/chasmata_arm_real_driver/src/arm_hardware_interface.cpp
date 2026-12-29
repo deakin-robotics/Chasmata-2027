@@ -6,6 +6,7 @@
 #include <optional>
 
 #include <pluginlib/class_list_macros.hpp>
+#include <rcl_interfaces/msg/parameter_descriptor.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <urdf/model.h>
 
@@ -16,12 +17,11 @@ constexpr double TWO_PI = 6.28318530717958647692;
 constexpr double PI = 3.14159265358979323846;
 constexpr double DEGREES_TO_RADIANS = PI / 180.0;
 constexpr double RPM_TO_RADIANS_PER_SECOND = TWO_PI / 60.0;
-constexpr auto COMMAND_TIMEOUT = std::chrono::milliseconds(250);
-constexpr auto CONTROL_LEASE_TIMEOUT = std::chrono::milliseconds(500);
+constexpr auto POSITION_TIMEOUT = std::chrono::milliseconds(500);
+constexpr auto SPEED_TIMEOUT = std::chrono::milliseconds(250);
 constexpr auto ESTOP_TIMEOUT = std::chrono::milliseconds(500);
 constexpr auto RECOVERY_DWELL = std::chrono::milliseconds(500);
 constexpr auto FEEDBACK_TIMEOUT = std::chrono::milliseconds(250);
-constexpr double DIRECT_SPEED_LIMIT_MARGIN_RADIANS = 0.02;
 constexpr double COUNTS_PER_RADIAN = 16384.0 / TWO_PI;
 
 double motor_counts(const JointInfo &joint, double position, int32_t origin) {
@@ -32,6 +32,12 @@ double motor_counts(const JointInfo &joint, double position, int32_t origin) {
 bool fits_count(double value) {
   return value >= std::numeric_limits<int32_t>::min() &&
          value <= std::numeric_limits<int32_t>::max();
+}
+
+bool fits_legacy_position(double radians) {
+  const float degrees = static_cast<float>(radians / DEGREES_TO_RADIANS);
+  const float counts = degrees / 360.0f * 16384.0f;
+  return std::isfinite(counts) && fits_count(static_cast<double>(counts));
 }
 
 std::optional<double> normalize_encoder_angle(double angle_degrees,
@@ -121,34 +127,37 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_init(
     JointInfo joint_info;
     joint_info.name = joint.name;
 
-    bool has_position_limits = false;
+    const auto urdf_joint = robot_model.getJoint(joint.name);
+    if (!urdf_joint || !urdf_joint->limits) {
+      RCLCPP_ERROR(rclcpp::get_logger("ArmHardwareInterface"),
+                   "Missing URDF limits for joint %s", joint.name.c_str());
+      return hardware_interface::CallbackReturn::ERROR;
+    }
+    joint_info.position_min = urdf_joint->limits->lower;
+    joint_info.position_max = urdf_joint->limits->upper;
+    joint_info.controller_min = joint_info.position_min;
+    joint_info.controller_max = joint_info.position_max;
     for (const auto &command_interface : joint.command_interfaces) {
       if (command_interface.name != hardware_interface::HW_IF_POSITION) {
         continue;
       }
       try {
-        joint_info.position_min = std::stod(command_interface.min);
-        joint_info.position_max = std::stod(command_interface.max);
+        joint_info.controller_min = std::stod(command_interface.min);
+        joint_info.controller_max = std::stod(command_interface.max);
       } catch (const std::exception &e) {
         RCLCPP_ERROR(rclcpp::get_logger("ArmHardwareInterface"),
                      "Missing or invalid position limits for joint %s: %s",
                      joint.name.c_str(), e.what());
         return hardware_interface::CallbackReturn::ERROR;
       }
-      has_position_limits = joint_info.position_min <= joint_info.position_max;
     }
-    if (!has_position_limits) {
-      const auto model_joint = robot_model.getJoint(joint.name);
-      if (!model_joint || !model_joint->limits)
-        return hardware_interface::CallbackReturn::ERROR;
-      joint_info.position_min = model_joint->limits->lower;
-      joint_info.position_max = model_joint->limits->upper;
-    }
-
-    const auto urdf_joint = robot_model.getJoint(joint.name);
-    if (!urdf_joint || !urdf_joint->limits) {
+    if (!std::isfinite(joint_info.controller_min) ||
+        !std::isfinite(joint_info.controller_max) ||
+        joint_info.controller_min >= joint_info.controller_max ||
+        joint_info.controller_min < joint_info.position_min ||
+        joint_info.controller_max > joint_info.position_max) {
       RCLCPP_ERROR(rclcpp::get_logger("ArmHardwareInterface"),
-                   "Missing URDF velocity limit for joint %s",
+                   "Invalid controller range for joint %s",
                    joint.name.c_str());
       return hardware_interface::CallbackReturn::ERROR;
     }
@@ -259,6 +268,34 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_configure(
     const rclcpp_lifecycle::State & /*previous_state*/) {
   RCLCPP_INFO(rclcpp::get_logger("ArmHardwareInterface"), "Configuring...");
   node_ = this->get_node();
+  try {
+    if (!node_->has_parameter("speed_limit_margin_rad")) {
+      rcl_interfaces::msg::ParameterDescriptor descriptor;
+      descriptor.dynamic_typing = true;
+      descriptor.read_only = true;
+      node_->declare_parameter("speed_limit_margin_rad", rclcpp::ParameterValue(0.02), descriptor);
+    }
+    const auto margin = node_->get_parameter("speed_limit_margin_rad");
+    if (margin.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE)
+      speed_limit_margin_rad_ = margin.as_double();
+    else if (margin.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER)
+      speed_limit_margin_rad_ = static_cast<double>(margin.as_int());
+    else {
+      RCLCPP_ERROR(rclcpp::get_logger("ArmHardwareInterface"), "speed_limit_margin_rad must be numeric");
+      return hardware_interface::CallbackReturn::ERROR;
+    }
+    if (!std::isfinite(speed_limit_margin_rad_) || speed_limit_margin_rad_ < 0.0) {
+      RCLCPP_ERROR(rclcpp::get_logger("ArmHardwareInterface"),
+                   "speed_limit_margin_rad must be a finite non-negative number in radians");
+      return hardware_interface::CallbackReturn::ERROR;
+    }
+  } catch (const std::exception & error) {
+    RCLCPP_ERROR(rclcpp::get_logger("ArmHardwareInterface"),
+                 "Invalid speed_limit_margin_rad: %s", error.what());
+    return hardware_interface::CallbackReturn::ERROR;
+  }
+  RCLCPP_INFO(rclcpp::get_logger("ArmHardwareInterface"),
+              "Outward speed limit margin: %.6f rad", speed_limit_margin_rad_);
   ensure_estop_subscription(node_);
   return hardware_interface::CallbackReturn::SUCCESS;
 }
@@ -272,7 +309,7 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
 
   // IMPORTANT: do NOT create a private node here. A node created inside a
   // ros2_control plugin is never added to any executor, so its subscription
-  // callbacks (from /socketcan_bridge/rx and /arm/direct_drive) would never
+  // callbacks (from /socketcan_bridge/rx and /arm/driver/joint_commands) would never
   // fire. Instead, use the node that controller_manager already owns and spins.
   auto node = this->get_node();
   node_ = node;
@@ -306,20 +343,10 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
       [this](const std_msgs::msg::Bool & message) { high_rate_enabled_ = message.data; });
   ecam_reporter_ = std::make_unique<shared_ecam_alerts::Reporter>(*node, "arm-faults");
 
-  // Direct commands are latched per joint and sent by write(), so controller
-  // positions cannot overwrite them on the next control iteration.
-  direct_drive_sub_ =
-      node->create_subscription<chasmata_arm_real_driver::msg::DirectDrive>(
-          "/arm/direct_drive", rclcpp::QoS(32),
-          [this](const chasmata_arm_real_driver::msg::DirectDrive &msg) {
-            this->direct_drive_callback(msg);
-          });
-
-  control_lease_sub_ = node->create_subscription<std_msgs::msg::UInt64>(
-      "/arm/control/lease", rclcpp::QoS(10), [this](const std_msgs::msg::UInt64 &msg) {
-        std::lock_guard<std::mutex> lock(lifecycle_mutex_);
-        if (active_ && !fault_latched_ && control_owner_ != 0 && msg.data == control_request_id_)
-          last_control_lease_ = std::chrono::steady_clock::now();
+  command_sub_ = node->create_subscription<shared_arm_interfaces::msg::ArmJointCommand>(
+      "/arm/driver/joint_commands", rclcpp::QoS(32),
+      [this](const shared_arm_interfaces::msg::ArmJointCommand &command) {
+        this->command_callback(command);
       });
 
   for (auto &joint : joints_) {
@@ -331,26 +358,27 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
     joint.motor_faulted = false;
   }
   motion_inhibited_ = true;
-  fault_latched_ = true;
-  control_fault_latched_ = false;
-  can_fault_latched_ = false;
-  encoder_fault_latched_ = false;
-  fault_reason_ = "startup: explicit rearm required";
-  ever_ready_ = false;
+  startup_ready_ = false;
+  estop_clear_received_ = false;
+  overspeed_stop_ = false;
+  hold_trajectory_ = false;
+  can_error_active_ = false;
+  last_can_error_ = {};
+  last_transient_control_fault_ = {};
+  last_transient_can_fault_ = {};
+  last_transient_encoder_fault_ = {};
   healthy_since_ = {};
   estop_state_received_ = false;
   for (auto &joint : joints_) {
     joint.has_encoder_turn_reference = false;
     joint.folded_confirmed = false;
     joint.pending_feedback_time = {};
+    joint.last_encoder_frame = {};
+    joint.last_feedback_time = {};
+    joint.needs_folded_reference = false;
     joint.folded_motor_count.reset();
     joint.multi_turn_time = {};
   }
-  trajectory_rearm_ready_ = false;
-  trajectory_goal_active_ = false;
-  control_owner_ = 0;
-  trajectory_approved_ = false;
-  active_trajectory_ids_.clear();
   publish_status();
 
   // Motors retain their last speed command if this process exits abruptly.
@@ -360,7 +388,7 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
   }
 
   rearm_service_ = node->create_service<std_srvs::srv::Trigger>(
-      "/arm/rearm",
+      "/arm/driver/rearm",
       [this](const std_srvs::srv::Trigger::Request::SharedPtr,
              std_srvs::srv::Trigger::Response::SharedPtr response) {
         std::lock_guard<std::mutex> lock(lifecycle_mutex_);
@@ -375,24 +403,20 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
                    now - healthy_since_ < RECOVERY_DWELL) {
           response->message =
               "Need clear E-stop heartbeat and 500 ms of healthy feedback";
-        } else if (trajectory_goal_active_ ||
-                   std::any_of(joints_.begin(), joints_.end(),
+        } else if (std::any_of(joints_.begin(), joints_.end(),
                                [](const JointInfo &joint) {
                                  return std::abs(joint.velocity) > 0.05;
                                })) {
-          response->message = "Cancel trajectories and mechanically stabilize "
+          response->message = "Mechanically stabilize "
                               "the arm before rearming";
         } else {
           fault_latched_ = false;
+          startup_ready_ = true;
           control_fault_latched_ = false;
           can_fault_latched_ = false;
           encoder_fault_latched_ = false;
           fault_reason_.clear();
-          control_owner_ = 0;
-          control_request_id_ = 0;
-          trajectory_approved_ = false;
           motion_inhibited_ = true;
-          trajectory_rearm_ready_ = true;
           for (auto &joint : joints_) {
             joint.estop_hold_position = joint.position;
             joint.last_position_command = joint.position;
@@ -401,78 +425,6 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
           }
           response->success = true;
           response->message = "Rearmed at measured pose; send a new command";
-        }
-        publish_status();
-      });
-
-  handoff_service_ = node->create_service<chasmata_arm_real_driver::srv::ArmHandoff>(
-      "/arm/control/handoff",
-      [this](const chasmata_arm_real_driver::srv::ArmHandoff::Request::SharedPtr request,
-             chasmata_arm_real_driver::srv::ArmHandoff::Response::SharedPtr response) {
-        using Handoff = chasmata_arm_real_driver::srv::ArmHandoff::Request;
-        std::lock_guard<std::mutex> lock(lifecycle_mutex_);
-        const auto now = std::chrono::steady_clock::now();
-        response->success = false;
-        if (request->mode != Handoff::MANUAL && request->mode != Handoff::POSITION_LOCKED &&
-            request->mode != Handoff::POSITION_UNLOCKED) {
-          response->message = "Invalid arm ownership request";
-        } else if (request->request_id == 0) {
-          response->message = "Ownership request token is required";
-        } else if (!active_ || !motion_enabled_ || fault_latched_ || !estop_clear(now) ||
-                   !all_feedback_fresh(now) || !all_motor_status_safe(now)) {
-          response->message = "Arm not ready for ownership handoff";
-        } else if (trajectory_goal_active_ || std::any_of(joints_.begin(), joints_.end(),
-              [](const JointInfo &joint) { return std::abs(joint.velocity) > 0.05 ||
-                (joint.direct_mode != chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER &&
-                 std::abs(joint.direct_value) > 1e-9); })) {
-          response->message = "Stop direct motion and cancel active trajectories before handoff";
-        } else {
-          control_owner_ = request->mode;
-          control_request_id_ = request->request_id;
-          last_control_lease_ = now;
-          trajectory_approved_ = false;
-          motion_inhibited_ = true;
-          trajectory_rearm_ready_ = true;
-          for (auto &joint : joints_) {
-            joint.estop_hold_position = joint.position;
-            joint.last_position_command = joint.position;
-            joint.position_command = joint.position;
-            joint.direct_value = 0.0;
-            joint.direct_mode = chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER;
-            joint.direct_request_id = 0;
-          }
-          response->success = true;
-          response->message = "Arm ownership transferred at measured position";
-        }
-        publish_status();
-      });
-
-  trajectory_gate_service_ = node->create_service<chasmata_arm_real_driver::srv::ArmTrajectoryGate>(
-      "/arm/control/trajectory_gate",
-      [this](const chasmata_arm_real_driver::srv::ArmTrajectoryGate::Request::SharedPtr request,
-             chasmata_arm_real_driver::srv::ArmTrajectoryGate::Response::SharedPtr response) {
-        std::lock_guard<std::mutex> lock(lifecycle_mutex_);
-        const auto now = std::chrono::steady_clock::now();
-        response->success = false;
-        if (request->request_id == 0 || request->request_id != control_request_id_) {
-          response->message = "Trajectory request belongs to a previous ownership";
-        } else if (!request->enable) {
-          motion_inhibited_ = true;
-          trajectory_approved_ = false;
-          for (auto &joint : joints_) joint.estop_hold_position = joint.position;
-          response->success = true;
-          response->message = "Trajectory output inhibited";
-        } else if ((control_owner_ != 2 && control_owner_ != 3) || !active_ || !motion_enabled_ ||
-            fault_latched_ || !estop_clear(now) || !all_feedback_fresh(now) || !all_motor_status_safe(now)) {
-          response->message = "Position ownership or driver readiness unavailable";
-        } else if (trajectory_canceling_ || active_trajectory_ids_.size() != 1 || active_trajectory_ids_.front() != request->goal_id) {
-          response->message = "Requested trajectory is not the only active goal";
-        } else {
-          approved_trajectory_id_ = request->goal_id;
-          trajectory_approved_ = true;
-          motion_inhibited_ = false;
-          response->success = true;
-          response->message = "Accepted trajectory enabled";
         }
         publish_status();
       });
@@ -486,9 +438,8 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
         response->success = false;
         response->message = "Support arm at calibrated folded pose, assert "
                             "E-stop, configure all references, cancel goals";
-        if (!active_ || !fault_latched_ || !estop_state_received_ ||
-            !estop_asserted_.load() || now - last_estop_ > ESTOP_TIMEOUT ||
-            trajectory_goal_active_)
+        if (!active_ || (!fault_latched_ && all_feedback_fresh(now)) || !estop_state_received_ ||
+            !estop_asserted_.load() || now - last_estop_ > ESTOP_TIMEOUT)
           return;
         for (const auto &joint : joints_) {
           if (!joint.has_motor_status2 || joint.motor_faulted ||
@@ -531,16 +482,10 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
           }
         }
         response->success = true;
-        response->message = "Folded pose confirmed for all joints; motion inhibited";
+        response->message = fault_latched_
+            ? "Folded pose confirmed; clear E-stop and rearm"
+            : "Folded pose confirmed; clear E-stop before motion";
       });
-
-  trajectory_status_sub_ =
-      node->create_subscription<action_msgs::msg::GoalStatusArray>(
-          "/arm_real_controller/follow_joint_trajectory/_action/status",
-          rclcpp::QoS(1).transient_local(),
-          [this](const action_msgs::msg::GoalStatusArray &msg) {
-            this->trajectory_status_callback(msg);
-          });
 
   active_ = true;
   RCLCPP_INFO(rclcpp::get_logger("ArmHardwareInterface"), "Arm activated");
@@ -581,7 +526,6 @@ void ArmHardwareInterface::deactivate_endpoints() {
   latch_fault("hardware inactive", true);
   publish_status();
   motion_inhibited_ = true;
-  trajectory_rearm_ready_ = false;
   // Stop every motor before dropping the publisher. Direct speed commands are
   // latched by the motor, so stopping callbacks alone would leave it moving.
   if (can_pub_ && motor_driver_) {
@@ -589,14 +533,10 @@ void ArmHardwareInterface::deactivate_endpoints() {
       send_frame(motor_driver_->speed_control(joint.can_id, 0.0f));
     }
   }
-  direct_drive_sub_.reset();
-  control_lease_sub_.reset();
+  command_sub_.reset();
   can_sub_.reset();
   rearm_service_.reset();
-  handoff_service_.reset();
-  trajectory_gate_service_.reset();
   folded_service_.reset();
-  trajectory_status_sub_.reset();
   stat1_pub_.reset();
   stat2_pub_.reset();
   rover_telemetry_pub_.reset();
@@ -628,23 +568,19 @@ void ArmHardwareInterface::estop_callback(const std_msgs::msg::Bool &msg) {
   estop_state_received_ = true;
   estop_asserted_.store(msg.data, std::memory_order_relaxed);
   if (!msg.data) {
+    if (active_) estop_clear_received_ = true;
     if (!previously_received || previously_asserted) {
       // Require a status update showing no active goal after the clear event;
       // this prevents a goal submitted during E-stop from being resumed if
       // its status callback was delayed.
-      trajectory_rearm_ready_ = false;
     }
     return;
   }
 
-  latch_fault("E-stop asserted");
-  motion_inhibited_ = true;
-  trajectory_rearm_ready_ = false;
-  for (auto &joint : joints_) {
-    joint.estop_hold_position = joint.position;
-    joint.direct_mode = chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER;
-    joint.direct_value = 0.0;
-  }
+  if (estop_clear_received_)
+    latch_fault("E-stop asserted");
+  else
+    stop_commands();
   if (!previously_asserted)
     RCLCPP_WARN(
         rclcpp::get_logger("ArmHardwareInterface"),
@@ -687,88 +623,68 @@ hardware_interface::return_type
 ArmHardwareInterface::read(const rclcpp::Time & /*time*/,
                            const rclcpp::Duration & /*period*/) {
   std::lock_guard<std::mutex> lock(lifecycle_mutex_);
-
+  const auto now = std::chrono::steady_clock::now();
+  if (!all_encoder_frames_fresh(now)) stop_commands();
   for (auto &joint : joints_) {
-    const auto now = std::chrono::steady_clock::now();
-    if (joint.folded_motor_count &&
-        (now - joint.multi_turn_time > FEEDBACK_TIMEOUT ||
-         now - joint.pending_feedback_time > FEEDBACK_TIMEOUT)) {
-      latch_fault("folded encoder reference lost: " + joint.name, true, FaultCategory::Encoder);
+    if (joint.capture_folded_origin && joint.folded_motor_count &&
+        now - joint.multi_turn_time > FEEDBACK_TIMEOUT && joint.has_position_feedback) {
+      joint.has_position_feedback = false;
+      stop_commands();
     }
-    if (joint.has_position_feedback &&
-        now - joint.last_feedback_time > FEEDBACK_TIMEOUT) {
-      latch_fault("encoder feedback timeout: " + joint.name, true, FaultCategory::Encoder);
-    }
-    if (joint.has_pending_status1 &&
-        (!joint.capture_folded_origin || joint.folded_motor_count)) {
+    if (joint.has_pending_status1 && now - joint.pending_feedback_time <= FEEDBACK_TIMEOUT) {
       std::optional<double> position;
       if (joint.capture_folded_origin) {
-        const double delta = double(joint.multi_turn_count) - *joint.folded_motor_count;
-        const double measured = joint.folded_reference +
-            delta / COUNTS_PER_RADIAN / joint.turns_per_joint_turn;
-        if (measured >= joint.position_min && measured <= joint.position_max)
-          position = measured;
-      } else {
-        position = normalize_encoder_angle(
-            joint.pending_angle_degrees, joint.position_min, joint.position_max,
-            joint.folded_confirmed ? joint.folded_reference : joint.position,
-            joint.folded_confirmed || joint.has_encoder_turn_reference);
+        if (joint.folded_motor_count && now - joint.multi_turn_time <= FEEDBACK_TIMEOUT)
+          position = joint.folded_reference +
+              (static_cast<double>(joint.multi_turn_count) - *joint.folded_motor_count) /
+                  (joint.turns_per_joint_turn * COUNTS_PER_RADIAN);
+      } else if (joint.has_encoder_turn_reference && !joint.folded_confirmed) {
+        position = joint.position + std::remainder(
+            joint.pending_angle_degrees * DEGREES_TO_RADIANS - joint.position, TWO_PI);
+      } else if (joint.folded_confirmed || !joint.needs_folded_reference) {
+        position = normalize_encoder_angle(joint.pending_angle_degrees, joint.position_min,
+            joint.position_max, joint.folded_reference, joint.folded_confirmed);
       }
-      if (position && now - joint.pending_feedback_time <= FEEDBACK_TIMEOUT) {
+      joint.last_encoder_frame = joint.pending_feedback_time;
+      if (position && std::isfinite(*position) &&
+          (joint.capture_folded_origin ? fits_count(motor_counts(joint, *position, *joint.folded_motor_count))
+                                       : fits_legacy_position(*position))) {
         joint.folded_confirmed = false;
         joint.position = *position;
+        joint.needs_folded_reference = joint.position < joint.position_min || joint.position > joint.position_max;
         joint.has_encoder_turn_reference = true;
         joint.last_feedback_time = joint.capture_folded_origin
-            ? std::min(joint.pending_feedback_time, joint.multi_turn_time)
-            : joint.pending_feedback_time;
+            ? std::min(joint.pending_feedback_time, joint.multi_turn_time) : joint.pending_feedback_time;
         if (!joint.has_position_feedback) {
           joint.position_command = *position;
+          joint.last_position_command = *position;
           joint.has_position_feedback = true;
         }
-        if (motion_inhibited_ &&
-            joint.direct_mode == chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER &&
-            !estop_asserted_.load(std::memory_order_relaxed)) {
-          joint.estop_hold_position = *position;
-        }
+        if (motion_inhibited_ && joint.direct_mode == chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER &&
+            !estop_asserted_.load(std::memory_order_relaxed)) joint.estop_hold_position = *position;
       } else {
-        latch_fault("invalid or ambiguous encoder: " + joint.name, false, FaultCategory::Encoder);
+        if (joint.has_position_feedback) stop_commands();
         joint.has_position_feedback = false;
-        motion_inhibited_ = true;
-        trajectory_rearm_ready_ = false;
-        for (auto &affected_joint : joints_) {
-          affected_joint.estop_hold_position = affected_joint.position;
-          affected_joint.direct_mode =
-              chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER;
-          affected_joint.direct_value = 0.0;
-        }
-        RCLCPP_WARN_THROTTLE(
-            rclcpp::get_logger("ArmHardwareInterface"), *node_->get_clock(),
-            5000,
-            "Encoder angle %.2f degrees for joint '%s' is outside its URDF "
-            "limits or ambiguous without a turn reference",
+        RCLCPP_WARN_THROTTLE(rclcpp::get_logger("ArmHardwareInterface"), *node_->get_clock(), 5000,
+            "Cannot resolve encoder angle %.2f degrees for joint '%s' with the available turn reference",
             joint.pending_angle_degrees, joint.name.c_str());
       }
-      joint.velocity = joint.pending_speed_rpm * RPM_TO_RADIANS_PER_SECOND /
-                       joint.turns_per_joint_turn;
+      joint.velocity = joint.pending_speed_rpm * RPM_TO_RADIANS_PER_SECOND / joint.turns_per_joint_turn;
       if (std::abs(joint.velocity) > joint.max_velocity * 1.5 + 0.1) {
-        latch_fault("measured overspeed: " + joint.name);
+        overspeed_stop_ = true;
+        stop_commands();
       }
-      joint.has_pending_status1 = false;
     }
-    if (!can_pub_) {
-      continue;
-    }
-    if (joint.capture_folded_origin)
-      send_frame(motor_driver_->request_multi_turn(joint.can_id));
+    joint.has_pending_status1 = false;
+    if (!can_pub_) continue;
+    if (joint.capture_folded_origin) send_frame(motor_driver_->request_multi_turn(joint.can_id));
     auto status1_req = motor_driver_->send_status_1();
     status1_req.id = joint.can_id;
     send_frame(status1_req);
-
     auto status2_req = motor_driver_->send_status_2();
     status2_req.id = joint.can_id;
     send_frame(status2_req);
   }
-
   return hardware_interface::return_type::OK;
 }
 
@@ -780,91 +696,86 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
     publish_status();
     return hardware_interface::return_type::OK;
   }
-  const bool estop_asserted = estop_asserted_.load(std::memory_order_relaxed);
   const auto now = std::chrono::steady_clock::now();
-  const bool feedback_ok = all_feedback_fresh(now);
+  const bool frames_ok = all_encoder_frames_fresh(now);
+  const bool position_ok = all_feedback_fresh(now);
   const bool motors_ok = all_motor_status_safe(now);
-  if (feedback_ok && motors_ok) {
-    ever_ready_ = true;
-    if (healthy_since_ == std::chrono::steady_clock::time_point{})
-      healthy_since_ = now;
+  const bool position_output_ready = position_ok && inside_controller_limits();
+  if (frames_ok && motors_ok) {
+    if (can_error_active_ && now - last_can_error_ >= FEEDBACK_TIMEOUT)
+      can_error_active_ = false;
+    if (healthy_since_ == std::chrono::steady_clock::time_point{}) healthy_since_ = now;
   } else {
     healthy_since_ = {};
-    if (ever_ready_) {
-      latch_fault(feedback_ok ? "motor status stale or faulted"
-                              : "encoder feedback timeout",
-                  !feedback_ok);
-      ever_ready_ = false;
-    }
+    stop_commands();
   }
-  if (!estop_clear(now))
-    latch_fault("E-stop asserted, unknown or heartbeat expired");
-  if (control_owner_ != 0 && now - last_control_lease_ > CONTROL_LEASE_TIMEOUT)
-    latch_fault("arm control ownership lease expired");
+  if (overspeed_stop_ && frames_ok && std::all_of(joints_.begin(), joints_.end(),
+      [](const JointInfo &joint) { return std::abs(joint.velocity) <= joint.max_velocity; }))
+    overspeed_stop_ = false;
+  if (estop_clear_received_ && !estop_clear(now)) latch_fault("E-stop asserted or heartbeat expired");
+  if (!startup_ready_ && motion_enabled_ && !fault_latched_ && estop_clear(now) &&
+      frames_ok && motors_ok && healthy_since_ != std::chrono::steady_clock::time_point{} &&
+      now - healthy_since_ >= RECOVERY_DWELL && joints_stationary()) startup_ready_ = true;
+  using DirectDrive = chasmata_arm_real_driver::msg::DirectDrive;
+  const bool direct_speed_active = std::any_of(joints_.begin(), joints_.end(),
+      [](const JointInfo &joint) { return joint.direct_mode == DirectDrive::SPEED; });
+  // Position control needs a resolved position inside the controller range.
+  // Keep valid direct-speed recovery available when that position is unknown
+  // or outside the narrower controller range.
+  if (!motion_inhibited_ && !position_output_ready && !direct_speed_active) stop_commands();
   for (const auto &joint : joints_) {
-    if (joint.direct_mode != chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER &&
-        now - joint.last_direct_command > COMMAND_TIMEOUT)
-      latch_fault("direct command lease expired: " + joint.name);
-    if (!fault_latched_ && !motion_inhibited_ &&
-        (!std::isfinite(joint.position_command) ||
-         joint.position_command < joint.position_min ||
-         joint.position_command > joint.position_max))
-      latch_fault("invalid controller target: " + joint.name);
-  }
-  for (auto &joint : joints_) {
-    if (can_pub_) {
-      const bool feedback_stale =
-          !joint.has_position_feedback ||
-          now - joint.last_feedback_time > FEEDBACK_TIMEOUT;
-      const bool joint_motor_status_unsafe =
-          !joint.has_motor_status2 || joint.motor_faulted ||
-          now - joint.last_motor_status2_time > FEEDBACK_TIMEOUT;
-      // Repeated zero-speed commands clear any motor motion command already in
-      // flight during E-stop or feedback loss. Do not send trajectory
-      // positions.
-      can_msgs::msg::Frame cmd_msg;
-      if (!motion_enabled_ || fault_latched_ || !feedback_ok || !motors_ok ||
-          estop_asserted || !estop_clear(now) || feedback_stale ||
-          joint_motor_status_unsafe) {
-        cmd_msg = motor_driver_->speed_control(joint.can_id, 0.0f);
-      } else if (joint.direct_mode == chasmata_arm_real_driver::msg::DirectDrive::SPEED) {
-        double speed_command = joint.direct_value;
-        if ((speed_command > 0.0 &&
-             joint.position >=
-                 joint.position_max - DIRECT_SPEED_LIMIT_MARGIN_RADIANS) ||
-            (speed_command < 0.0 &&
-             joint.position <=
-                 joint.position_min + DIRECT_SPEED_LIMIT_MARGIN_RADIANS)) {
-          speed_command = 0.0;
-        }
-        cmd_msg = motor_driver_->speed_control(
-            joint.can_id, static_cast<float>(speed_command * joint.turns_per_joint_turn));
-      } else {
-        double target = joint.position_command;
-        if (joint.direct_mode == chasmata_arm_real_driver::msg::DirectDrive::POSITION)
-          target = joint.direct_value * DEGREES_TO_RADIANS;
-        else if (motion_inhibited_)
-          target = joint.estop_hold_position;
-        target = std::clamp(target, joint.position_min, joint.position_max);
-        const double step =
-            joint.max_velocity * std::clamp(period.seconds(), 0.0, 0.04);
-        const double bounded =
-            std::clamp(target, joint.last_position_command - step,
-                       joint.last_position_command + step);
-        if (joint.folded_motor_count) {
-          const auto count = std::llround(motor_counts(joint, bounded, *joint.folded_motor_count));
-          cmd_msg = motor_driver_->position_counts(joint.can_id, static_cast<int32_t>(count));
-        } else {
-          cmd_msg = motor_driver_->position_control(joint.can_id, bounded / DEGREES_TO_RADIANS);
-        }
-        joint.last_position_command = bounded;
-      }
-      send_frame(cmd_msg);
+    const auto timeout = joint.direct_mode == DirectDrive::POSITION ? POSITION_TIMEOUT : SPEED_TIMEOUT;
+    if (joint.direct_mode != DirectDrive::CONTROLLER && now - joint.last_direct_command > timeout) {
+      stop_commands();
+      break;
     }
+    if (!motion_inhibited_ && joint.direct_mode == DirectDrive::CONTROLLER &&
+        (!std::isfinite(joint.position_command) || joint.position_command < joint.controller_min ||
+         joint.position_command > joint.controller_max)) hold_trajectory_ = true;
   }
-
+  const bool direct_active = std::any_of(joints_.begin(), joints_.end(),
+      [](const JointInfo &joint) { return joint.direct_mode != DirectDrive::CONTROLLER; });
+  for (auto &joint : joints_) {
+    can_msgs::msg::Frame cmd_msg;
+    if (!motion_enabled_ || !startup_ready_ || fault_latched_ || !frames_ok || !motors_ok ||
+        !estop_clear(now) || overspeed_stop_ || (motion_inhibited_ && !direct_active) ||
+        (!joint.has_position_feedback && joint.direct_mode != DirectDrive::SPEED) ||
+        (!position_output_ready && joint.direct_mode != DirectDrive::SPEED)) {
+      cmd_msg = motor_driver_->speed_control(joint.can_id, 0.0f);
+    } else if (joint.direct_mode == DirectDrive::SPEED) {
+      double speed = joint.direct_value;
+      if (joint.has_position_feedback &&
+          ((speed > 0.0 && joint.position >= joint.position_max - speed_limit_margin_rad_) ||
+           (speed < 0.0 && joint.position <= joint.position_min + speed_limit_margin_rad_))) {
+        speed = 0.0;
+      }
+      cmd_msg = motor_driver_->speed_control(joint.can_id,
+          static_cast<float>(speed * joint.turns_per_joint_turn));
+    } else {
+      double target = joint.position_command;
+      if (joint.direct_mode == DirectDrive::POSITION) target = joint.direct_value * DEGREES_TO_RADIANS;
+      else if (motion_inhibited_) target = joint.estop_hold_position;
+      else if (hold_trajectory_) target = joint.last_position_command;
+      const double step = joint.max_velocity * std::clamp(period.seconds(), 0.0, 0.04);
+      const double bounded = std::clamp(target, joint.last_position_command - step,
+                                        joint.last_position_command + step);
+      const double count = joint.folded_motor_count
+          ? motor_counts(joint, bounded, *joint.folded_motor_count) : bounded * COUNTS_PER_RADIAN;
+      if (!std::isfinite(count) || !fits_count(count) ||
+          (!joint.folded_motor_count && !fits_legacy_position(bounded))) {
+        stop_commands();
+        cmd_msg = motor_driver_->speed_control(joint.can_id, 0.0f);
+      } else if (joint.folded_motor_count) {
+        cmd_msg = motor_driver_->position_counts(joint.can_id, static_cast<int32_t>(std::llround(count)));
+      } else {
+        cmd_msg = motor_driver_->position_control(joint.can_id, bounded / DEGREES_TO_RADIANS);
+      }
+      if (!hold_trajectory_ || joint.direct_mode == DirectDrive::POSITION || motion_inhibited_)
+        joint.last_position_command = bounded;
+    }
+    send_frame(cmd_msg);
+  }
   publish_status();
-
   return hardware_interface::return_type::OK;
 }
 
@@ -874,7 +785,6 @@ void ArmHardwareInterface::publish_status() {
   const auto now = std::chrono::steady_clock::now();
   shared_telemetry_interfaces::msg::ArmControlStatus status;
   status.hardware_active = active_ && static_cast<bool>(can_pub_);
-  status.control_owner = control_owner_;
   status.control_fault_latched = control_fault_latched_;
   status.can_fault_latched = can_fault_latched_;
   status.encoder_fault_latched = encoder_fault_latched_;
@@ -883,17 +793,15 @@ void ArmHardwareInterface::publish_status() {
   status.motor_status_safe = all_motor_status_safe(now);
   status.motion_inhibited =
       motion_inhibited_ || fault_latched_ || !motion_enabled_;
-  status.controller_ready =
-      trajectory_rearm_ready_ && !fault_latched_ && motion_enabled_;
-  status.direct_ready = status.hardware_active && motion_enabled_ && !fault_latched_ &&
-      (control_owner_ == 1 || control_owner_ == 3) && (!trajectory_goal_active_ || control_owner_ == 3) && status.estop_clear && status.feedback_fresh && status.motor_status_safe;
+  status.direct_ready = status.hardware_active && motion_enabled_ && startup_ready_ && !fault_latched_ &&
+      !overspeed_stop_ && status.estop_clear &&
+      all_encoder_frames_fresh(now) && status.motor_status_safe;
+  status.controller_ready = status.direct_ready && status.feedback_fresh && inside_controller_limits();
   for (const auto &joint : joints_) {
     status.joint_names.push_back(joint.name);
     status.joint_can_ids.push_back(joint.can_id);
     status.joint_max_velocity_rpm.push_back(joint.max_velocity / RPM_TO_RADIANS_PER_SECOND);
-    status.direct_request_ids.push_back(status.direct_ready &&
-        joint.direct_mode == chasmata_arm_real_driver::msg::DirectDrive::SPEED &&
-        now - joint.last_direct_command <= COMMAND_TIMEOUT ? joint.direct_request_id : 0);
+    status.direct_request_ids.push_back(0);
   }
   if (!status.hardware_active)
     status.reason = "arm hardware inactive";
@@ -906,10 +814,20 @@ void ArmHardwareInterface::publish_status() {
     status.reason = "latched: " + fault_reason_;
   else if (!status.estop_clear)
     status.reason = "e-stop active or unknown";
-  else if (!status.feedback_fresh)
-    status.reason = "joint feedback stale";
+  else if (!all_encoder_frames_fresh(now))
+    status.reason = "encoder feedback stale";
   else if (!status.motor_status_safe)
     status.reason = "motor status unsafe";
+  else if (overspeed_stop_)
+    status.reason = "overspeed: waiting for all joints to return within speed limits";
+  else if (!startup_ready_)
+    status.reason = "waiting for stable startup feedback and stationary joints";
+  else if (!status.feedback_fresh)
+    status.reason = "encoder position unresolved: direct speed available";
+  else if (hold_trajectory_ && !motion_inhibited_)
+    status.reason = "invalid trajectory target: holding last valid position";
+  else if (!inside_controller_limits())
+    status.reason = "outside controller range: direct drive only";
   else if (status.motion_inhibited)
     status.reason = "motion inhibited";
   else
@@ -926,11 +844,32 @@ void ArmHardwareInterface::report_ecam(
       [](const JointInfo &joint) { return joint.fault_bits != 0; });
   const bool overtemperature = std::any_of(joints_.begin(), joints_.end(),
       [](const JointInfo &joint) { return (joint.fault_bits & 0x04U) != 0; });
+  const auto now = std::chrono::steady_clock::now();
+  const bool status_stale = std::any_of(joints_.begin(), joints_.end(), [now](const JointInfo &joint) {
+    return !joint.has_motor_status2 || now - joint.last_motor_status2_time > FEEDBACK_TIMEOUT;
+  });
+  const bool transient_control = overspeed_stop_ || hold_trajectory_;
+  const bool transient_can = can_error_active_ ||
+      (status.hardware_active && startup_ready_ && (!all_encoder_frames_fresh(now) || status_stale));
+  const bool transient_encoder = status.hardware_active && startup_ready_ && !status.feedback_fresh;
+  if (transient_control) last_transient_control_fault_ = now;
+  if (transient_can) last_transient_can_fault_ = now;
+  if (transient_encoder) last_transient_encoder_fault_ = now;
+  // Reporters publish on a timer; retain brief faults long enough to reach ECAM.
+  const auto recent = [now](std::chrono::steady_clock::time_point last) {
+    return last != std::chrono::steady_clock::time_point{} && now - last < FEEDBACK_TIMEOUT;
+  };
   if (motor_fault) ecam_reporter_->raise("ARM_JOINT_FAULT"); else ecam_reporter_->clear("ARM_JOINT_FAULT");
   if (overtemperature) ecam_reporter_->raise("ARM_OVERTEMPERATURE"); else ecam_reporter_->clear("ARM_OVERTEMPERATURE");
-  if (status.control_fault_latched) ecam_reporter_->raise("ARM_CONTROL_FAULT"); else ecam_reporter_->clear("ARM_CONTROL_FAULT");
-  if (status.can_fault_latched) ecam_reporter_->raise("ARM_CAN_FAULT"); else ecam_reporter_->clear("ARM_CAN_FAULT");
-  if (status.encoder_fault_latched) ecam_reporter_->raise("ARM_POSITION_SENSOR_INVALID"); else ecam_reporter_->clear("ARM_POSITION_SENSOR_INVALID");
+  if (status.control_fault_latched || recent(last_transient_control_fault_))
+    ecam_reporter_->raise("ARM_CONTROL_FAULT");
+  else ecam_reporter_->clear("ARM_CONTROL_FAULT");
+  if (status.can_fault_latched || recent(last_transient_can_fault_))
+    ecam_reporter_->raise("ARM_CAN_FAULT");
+  else ecam_reporter_->clear("ARM_CAN_FAULT");
+  if (status.encoder_fault_latched || recent(last_transient_encoder_fault_))
+    ecam_reporter_->raise("ARM_POSITION_SENSOR_INVALID");
+  else ecam_reporter_->clear("ARM_POSITION_SENSOR_INVALID");
 }
 
 void ArmHardwareInterface::publish_telemetry(
@@ -955,9 +894,9 @@ void ArmHardwareInterface::publish_telemetry(
   bool status_changed = !telemetry_status_initialized_;
   for (std::size_t i = 0; i < joints_.size(); ++i) {
     const auto & joint = joints_[i];
-    if (trajectory_goal_active_) {
+    if (joint.direct_mode == chasmata_arm_real_driver::msg::DirectDrive::POSITION) {
       message.joint_commands.name.push_back(joint.name);
-      message.joint_commands.position.push_back(joint.position_command);
+      message.joint_commands.position.push_back(joint.direct_value * DEGREES_TO_RADIANS);
     }
     motors_valid = motors_valid && joint.has_position_feedback && joint.has_motor_status2 &&
         steady_now - joint.last_feedback_time <= FEEDBACK_TIMEOUT && steady_now - joint.last_motor_status2_time <= FEEDBACK_TIMEOUT;
@@ -977,7 +916,7 @@ void ArmHardwareInterface::publish_telemetry(
     if (i < last_telemetry_fault_bits_.size() && last_telemetry_fault_bits_[i] != joint.fault_bits) changed_faults = true;
     if (i < last_telemetry_fault_bits_.size()) last_telemetry_fault_bits_[i] = joint.fault_bits;
   }
-  message.joint_commands_valid = !message.joint_commands.name.empty() && trajectory_goal_active_;
+  message.joint_commands_valid = !message.joint_commands.name.empty();
   message.joint_commands_age_ms = message.joint_commands_valid ? 0 : UINT32_MAX;
   message.motor_telemetry_valid = motors_valid;
   message.motor_telemetry_age_ms = motor_age;
@@ -1030,7 +969,16 @@ void ArmHardwareInterface::can_frame_callback(const can_msgs::msg::Frame &msg) {
       return; // Do not renew health from queued replies.
   }
   if (msg.is_error) {
-    latch_fault("CAN error frame", true, FaultCategory::Can);
+    can_error_active_ = true;
+    last_can_error_ = std::chrono::steady_clock::now();
+    stop_commands();
+    for (auto &joint : joints_) {
+      joint.last_encoder_frame = {};
+      joint.last_feedback_time = {};
+      joint.multi_turn_time = {};
+      joint.has_pending_status1 = false;
+      joint.has_motor_status2 = false;
+    }
     publish_status();
     return;
   }
@@ -1045,7 +993,6 @@ void ArmHardwareInterface::can_frame_callback(const can_msgs::msg::Frame &msg) {
 
   if (joint->capture_folded_origin && msg.dlc == 7 && msg.data[0] == 0xA3) {
     if ((uint16_t(msg.data[1]) | (uint16_t(msg.data[2]) << 8)) >= 16384) {
-      latch_fault("invalid multi-turn encoder payload: " + joint->name, true, FaultCategory::Encoder);
       return;
     }
     joint->multi_turn_count = motor_driver_->read_multi_turn(msg);
@@ -1057,7 +1004,6 @@ void ArmHardwareInterface::can_frame_callback(const can_msgs::msg::Frame &msg) {
   if (msg.data[0] == 0xA4) {
     // Status 1: temperature, current, speed, angle
     if ((uint16_t(msg.data[6]) | (uint16_t(msg.data[7]) << 8)) >= 16384) {
-      latch_fault("invalid encoder payload: " + joint->name, joint->capture_folded_origin, FaultCategory::Encoder);
       return;
     }
     auto stat = motor_driver_->read_status_1(msg);
@@ -1087,18 +1033,7 @@ void ArmHardwareInterface::can_frame_callback(const can_msgs::msg::Frame &msg) {
     joint->has_motor_status2 = true;
     joint->motor_faulted = msg.data[7] != 0;
     joint->last_motor_status2_time = now;
-    if (!all_motor_status_safe(now) || !was_motor_status_safe) {
-      motion_inhibited_ = true;
-      trajectory_rearm_ready_ = false;
-      for (auto &affected_joint : joints_) {
-        affected_joint.estop_hold_position = affected_joint.position;
-        affected_joint.direct_mode =
-            chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER;
-        affected_joint.direct_value = 0.0;
-      }
-    }
-    if (joint->motor_faulted)
-      latch_fault("motor fault: " + joint->name);
+    if (!all_motor_status_safe(now) || !was_motor_status_safe) stop_commands();
     if (joint->motor_faulted && can_pub_) {
       send_frame(motor_driver_->speed_control(joint->can_id, 0.0f));
     }
@@ -1108,138 +1043,70 @@ void ArmHardwareInterface::can_frame_callback(const can_msgs::msg::Frame &msg) {
   }
 }
 
-void ArmHardwareInterface::trajectory_status_callback(
-    const action_msgs::msg::GoalStatusArray &msg) {
-  std::lock_guard<std::mutex> lock(lifecycle_mutex_);
-  const auto now = std::chrono::steady_clock::now();
-  const bool feedback_fresh = all_feedback_fresh(now);
-  const bool motor_status_safe = all_motor_status_safe(now);
-  active_trajectory_ids_.clear();
-  trajectory_canceling_ = false;
-  bool active_goal = false;
-  for (const auto &entry : msg.status_list) {
-    if (entry.status == action_msgs::msg::GoalStatus::STATUS_ACCEPTED ||
-        entry.status == action_msgs::msg::GoalStatus::STATUS_EXECUTING) {
-      active_goal = true;
-      active_trajectory_ids_.push_back(entry.goal_info.goal_id.uuid);
-    } else if (entry.status == action_msgs::msg::GoalStatus::STATUS_CANCELING) {
-      active_goal = true;
-      trajectory_canceling_ = true;
-    }
-  }
-  const bool approved_active = trajectory_approved_ && !trajectory_canceling_ && active_trajectory_ids_.size() == 1 &&
-      active_trajectory_ids_.front() == approved_trajectory_id_;
-  if (active_goal && control_owner_ != 2 && control_owner_ != 3) {
-    latch_fault("trajectory requested without Position ownership");
-  } else if (fault_latched_ || !motion_enabled_ || !estop_clear(now) ||
-             !estop_state_received_ || estop_asserted_.load(std::memory_order_relaxed) ||
-             !feedback_fresh || !motor_status_safe) {
-    trajectory_rearm_ready_ = false;
-    motion_inhibited_ = true;
-  } else if (!active_goal || !approved_active) {
-    if (!motion_inhibited_) {
-      for (auto &joint : joints_) joint.estop_hold_position = joint.position;
-    }
-    motion_inhibited_ = true;
-    trajectory_rearm_ready_ = true;
-    if (!active_goal) trajectory_approved_ = false;
-  }
-  trajectory_goal_active_ = active_goal;
-}
-
-void ArmHardwareInterface::direct_drive_callback(
-    const chasmata_arm_real_driver::msg::DirectDrive &msg) {
-  std::lock_guard<std::mutex> lock(lifecycle_mutex_);
-  if (!active_ || !motion_enabled_ || fault_latched_ ||
-      (trajectory_goal_active_ && control_owner_ != 3) ||
-      !estop_clear(std::chrono::steady_clock::now()) ||
-      !estop_state_received_ ||
-      estop_asserted_.load(std::memory_order_relaxed)) {
-    return;
-  }
-
-  JointInfo *joint = find_joint(msg.id);
-  if (joint == nullptr) {
-    return;
-  }
-
-  const bool wrist = joint->name == "yaw_joint" || joint->name == "pitch_joint" || joint->name == "roll_joint";
-  if (control_owner_ == 0 || msg.request_id != control_request_id_ ||
-      control_owner_ == 2 || (control_owner_ == 3 && !wrist)) return;
-
-  const auto now = std::chrono::steady_clock::now();
-  if (msg.mode != chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER &&
-      !all_motor_status_safe(now)) {
-    return;
-  }
-  if (msg.mode != chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER &&
-      (!all_feedback_fresh(now) || !joint->has_position_feedback ||
-       now - joint->last_feedback_time > FEEDBACK_TIMEOUT)) {
-    RCLCPP_WARN(
-        rclcpp::get_logger("ArmHardwareInterface"),
-        "Ignoring direct-drive command for joint '%s' without fresh feedback",
-        joint->name.c_str());
-    return;
-  }
-
+void ArmHardwareInterface::command_callback(
+    const shared_arm_interfaces::msg::ArmJointCommand &command) {
   using DirectDrive = chasmata_arm_real_driver::msg::DirectDrive;
-  if (msg.mode != DirectDrive::CONTROLLER &&
-      msg.mode != DirectDrive::POSITION && msg.mode != DirectDrive::SPEED) {
-    RCLCPP_WARN(rclcpp::get_logger("ArmHardwareInterface"),
-                "Ignoring invalid direct-drive mode: %u", msg.mode);
-    return;
+  if (command.position_joint_names.size() != command.positions.size() ||
+      command.velocity_joint_names.size() != command.velocities.size() ||
+      (command.position_joint_names.empty() && command.velocity_joint_names.empty())) return;
+
+  std::lock_guard<std::mutex> lock(lifecycle_mutex_);
+  const auto now = std::chrono::steady_clock::now();
+  if (!active_ || !startup_ready_ || !motion_enabled_ || fault_latched_ || overspeed_stop_ ||
+      !estop_clear(now) || !all_encoder_frames_fresh(now) ||
+      !all_motor_status_safe(now)) return;
+
+  std::set<std::string> received_names;
+  for (size_t i = 0; i < command.position_joint_names.size(); ++i) {
+    const auto &name = command.position_joint_names[i];
+    const auto found = std::find_if(joints_.begin(), joints_.end(), [&name](const JointInfo &joint) {
+      return joint.name == name;
+    });
+    if (found == joints_.end() || !received_names.insert(name).second ||
+        !std::isfinite(command.positions[i]) || !found->has_position_feedback ||
+        now - found->last_feedback_time > FEEDBACK_TIMEOUT ||
+        command.positions[i] < found->position_min || command.positions[i] > found->position_max) return;
+    const double target = command.positions[i];
+    const double count = found->folded_motor_count
+        ? motor_counts(*found, target, *found->folded_motor_count) : target * COUNTS_PER_RADIAN;
+    if (!std::isfinite(count) || !fits_count(count) ||
+        (!found->folded_motor_count && !fits_legacy_position(target))) return;
   }
-  if (msg.mode != DirectDrive::CONTROLLER) {
-    // Motor encoders convert the scaled float value to int32_t.
-    const float value = static_cast<float>(msg.value);
-    const float scaled = msg.mode == DirectDrive::POSITION
-                             ? value / 360.0f * 16384.0f
-                             : value * 100.0f;
-    if (!std::isfinite(scaled) ||
-        static_cast<double>(scaled) < std::numeric_limits<int32_t>::min() ||
-        static_cast<double>(scaled) > std::numeric_limits<int32_t>::max()) {
-      RCLCPP_WARN(rclcpp::get_logger("ArmHardwareInterface"),
-                  "Ignoring invalid direct-drive value");
-      return;
-    }
-    if (msg.mode == DirectDrive::POSITION) {
-      const double position = msg.value * DEGREES_TO_RADIANS;
-      if (position < joint->position_min || position > joint->position_max) {
-        RCLCPP_WARN(rclcpp::get_logger("ArmHardwareInterface"),
-                    "Ignoring direct position %.2f degrees outside joint '%s' "
-                    "limits [%.2f, %.2f] degrees",
-                    msg.value, joint->name.c_str(),
-                    joint->position_min / DEGREES_TO_RADIANS,
-                    joint->position_max / DEGREES_TO_RADIANS);
-        return;
-      }
-    } else if (msg.mode == DirectDrive::SPEED &&
-               std::abs(static_cast<double>(msg.value)) *
-                       RPM_TO_RADIANS_PER_SECOND >
-                   joint->max_velocity) {
-      RCLCPP_WARN(rclcpp::get_logger("ArmHardwareInterface"),
-                  "Ignoring direct speed %.2f RPM above joint '%s' velocity "
-                  "limit %.3f rad/s",
-                  msg.value, joint->name.c_str(), joint->max_velocity);
-      return;
-    }
+  for (size_t i = 0; i < command.velocity_joint_names.size(); ++i) {
+    const auto &name = command.velocity_joint_names[i];
+    const auto found = std::find_if(joints_.begin(), joints_.end(), [&name](const JointInfo &joint) {
+      return joint.name == name;
+    });
+    const double velocity = command.velocities[i];
+    if (found == joints_.end() || !received_names.insert(name).second || !std::isfinite(velocity) ||
+        std::abs(velocity) > found->max_velocity) return;
+    const double rpm = velocity / RPM_TO_RADIANS_PER_SECOND;
+    const double scaled = static_cast<float>(rpm * found->turns_per_joint_turn) * 100.0f;
+    if (!std::isfinite(scaled) || !fits_count(scaled)) return;
   }
 
-  if (joint->direct_mode == DirectDrive::SPEED &&
-      msg.mode == DirectDrive::POSITION) {
-    // Speed control can move away from the last position target. Start the
-    // position ramp at the fresh measured pose validated above, only on handover.
-    joint->last_position_command = joint->position;
+  for (size_t i = 0; i < command.position_joint_names.size(); ++i) {
+    auto found = std::find_if(joints_.begin(), joints_.end(), [&](const JointInfo &joint) {
+      return joint.name == command.position_joint_names[i];
+    });
+    const double target = command.positions[i];
+    found->last_position_command = found->position;
+    found->direct_mode = DirectDrive::POSITION;
+    found->direct_value = target / DEGREES_TO_RADIANS;
+    found->last_direct_command = now;
+    found->direct_request_id = 0;
   }
-  last_control_lease_ = now;
-  joint->last_direct_command = now;
-  joint->direct_mode = msg.mode;
-  joint->direct_value = msg.value;
-  joint->direct_request_id = msg.request_id;
-  if (msg.mode == DirectDrive::CONTROLLER) {
-    latch_fault("direct control released: rearm before new trajectory");
-    joint->estop_hold_position = joint->position;
+  for (size_t i = 0; i < command.velocity_joint_names.size(); ++i) {
+    auto found = std::find_if(joints_.begin(), joints_.end(), [&](const JointInfo &joint) {
+      return joint.name == command.velocity_joint_names[i];
+    });
+    found->direct_mode = DirectDrive::SPEED;
+    found->direct_value = command.velocities[i] / RPM_TO_RADIANS_PER_SECOND;
+    found->last_direct_command = now;
+    found->direct_request_id = 0;
   }
+  hold_trajectory_ = false;
+  motion_inhibited_ = false;
 }
 
 void ArmHardwareInterface::send_frame(can_msgs::msg::Frame frame) {
@@ -1263,11 +1130,7 @@ void ArmHardwareInterface::latch_fault(const std::string &reason,
   if (!fault_latched_ || fault_reason_.find("startup") == 0)
     fault_reason_ = reason;
   fault_latched_ = true;
-  motion_inhibited_ = true;
-  trajectory_rearm_ready_ = false;
-  control_owner_ = 0;
-  control_request_id_ = 0;
-  trajectory_approved_ = false;
+  stop_commands();
   for (auto &joint : joints_) {
     joint.direct_mode = chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER;
     joint.direct_value = 0;
@@ -1282,6 +1145,37 @@ void ArmHardwareInterface::latch_fault(const std::string &reason,
       joint.has_position_feedback = false;
     }
   }
+}
+
+void ArmHardwareInterface::stop_commands() {
+  motion_inhibited_ = true;
+  for (auto &joint : joints_) {
+    joint.direct_mode = chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER;
+    joint.direct_value = 0.0;
+    joint.direct_request_id = 0;
+    joint.estop_hold_position = joint.position;
+    joint.last_position_command = joint.position;
+  }
+}
+
+bool ArmHardwareInterface::inside_controller_limits() const {
+  return std::all_of(joints_.begin(), joints_.end(), [](const JointInfo &joint) {
+    return joint.position >= joint.controller_min && joint.position <= joint.controller_max;
+  });
+}
+
+bool ArmHardwareInterface::joints_stationary() const {
+  return std::all_of(joints_.begin(), joints_.end(), [](const JointInfo &joint) {
+    return std::abs(joint.velocity) <= 0.05;
+  });
+}
+
+bool ArmHardwareInterface::all_encoder_frames_fresh(
+    std::chrono::steady_clock::time_point now) const {
+  return std::all_of(joints_.begin(), joints_.end(), [now](const JointInfo &joint) {
+    return joint.last_encoder_frame != std::chrono::steady_clock::time_point{} &&
+           now - joint.last_encoder_frame <= FEEDBACK_TIMEOUT;
+  });
 }
 
 bool ArmHardwareInterface::all_feedback_fresh(

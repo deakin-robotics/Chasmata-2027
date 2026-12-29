@@ -56,8 +56,8 @@ RoverNode::RoverNode(std::unique_ptr<DriveBackend> drive_backend, const rclcpp::
   }
 
   const auto arm_backend = get_parameter("arm_backend").as_string();
-  if (arm_backend == "mock") arm_backend_ = std::make_unique<MockArmBackend>(*this, ack_delay_);
-  else if (arm_backend == "real") arm_backend_ = std::make_unique<RealArmBackend>(*this);
+  if (arm_backend == "mock" || arm_backend == "real")
+    arm_backend_ = std::make_unique<ArmControlBackend>(*this, ack_delay_);
   else if (arm_backend == "disabled") arm_backend_ = std::make_unique<DisabledArmBackend>();
   else throw std::invalid_argument("arm_backend must be mock, real or disabled");
 
@@ -71,6 +71,34 @@ RoverNode::RoverNode(std::unique_ptr<DriveBackend> drive_backend, const rclcpp::
     "/drivetrain/telemetry/high_rate_request", "/drivetrain/driver/high_rate_enabled");
   arm_live_demand_ = std::make_unique<telemetry::LiveDemand>(*this,
     "/arm/telemetry/high_rate_request", "/arm/driver/high_rate_enabled");
+
+  arm_rearm_client_group_ = create_callback_group(rclcpp::CallbackGroupType::Reentrant);
+  arm_rearm_client_ = create_client<std_srvs::srv::Trigger>(
+    "/arm/driver/rearm", rclcpp::ServicesQoS(), arm_rearm_client_group_);
+  arm_rearm_service_group_ = create_callback_group(
+    rclcpp::CallbackGroupType::MutuallyExclusive, false);
+  arm_rearm_service_ = create_service<std_srvs::srv::Trigger>("/arm/rearm",
+    [this](const std_srvs::srv::Trigger::Request::SharedPtr,
+      std_srvs::srv::Trigger::Response::SharedPtr response) {
+      using namespace std::chrono_literals;
+      response->success = false;
+      if (!arm_rearm_client_->wait_for_service(500ms)) {
+        response->message = "Selected arm driver rearm service is unavailable";
+        return;
+      }
+      auto future = arm_rearm_client_->async_send_request(
+        std::make_shared<std_srvs::srv::Trigger::Request>());
+      if (future.wait_for(2s) != std::future_status::ready) {
+        response->message = "Selected arm driver did not respond to rearm";
+        return;
+      }
+      const auto driver_response = future.get();
+      response->success = driver_response->success;
+      response->message = driver_response->message;
+    }, rclcpp::ServicesQoS(), arm_rearm_service_group_);
+  arm_rearm_executor_ = std::make_unique<rclcpp::executors::SingleThreadedExecutor>();
+  arm_rearm_executor_->add_callback_group(arm_rearm_service_group_, get_node_base_interface());
+  arm_rearm_thread_ = std::thread([this]() { arm_rearm_executor_->spin(); });
 
   const auto retained = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
   fma_publisher_ = create_publisher<shared_telemetry_interfaces::msg::FmaState>("/fma/state", retained);
@@ -97,7 +125,11 @@ RoverNode::RoverNode(std::unique_ptr<DriveBackend> drive_backend, const rclcpp::
   publish_heartbeat();
 }
 
-RoverNode::~RoverNode() = default;
+RoverNode::~RoverNode()
+{
+  if (arm_rearm_executor_) arm_rearm_executor_->cancel();
+  if (arm_rearm_thread_.joinable()) arm_rearm_thread_.join();
+}
 
 void RoverNode::publish_heartbeat() { heartbeat_publisher_->publish(std_msgs::msg::Empty{}); }
 }  // namespace rover

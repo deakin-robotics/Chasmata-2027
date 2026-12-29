@@ -51,7 +51,7 @@ export class ArmIkSolveService {
 
     if (request !== this.loadRequest) return false;
 
-    // Synchronize the rover's orientation ownership for this GUI session
+    // Synchronize the requested orientation lock state for this GUI session
     // without creating an initial target or MoveIt2 trajectory.
     this.armMoveItIkProvider.synchronizeOrientationLock(true);
 
