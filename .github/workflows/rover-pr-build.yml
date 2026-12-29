@@ -9,9 +9,52 @@ on:
       - '.github/docker/rover-driver-tests.Dockerfile'
 
 jobs:
+  changes:
+    name: Detect Rover changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rover-core: ${{ steps.filter.outputs.rover_core }}
+      arm: ${{ steps.filter.outputs.arm }}
+      drivetrain: ${{ steps.filter.outputs.drivetrain }}
+      camera: ${{ steps.filter.outputs.camera }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            rover_core:
+              - 'rover/rover_core/**'
+              - 'rover/subsystems/control/**'
+              - 'rover/subsystems/camera/**'
+              - 'rover/shared/shared_ecam_alerts/**'
+              - 'interfaces/**'
+              - '.github/workflows/rover-pr-build.yml'
+              - '.github/docker/rover-driver-tests.Dockerfile'
+            arm:
+              - 'rover/subsystems/control/arm/**'
+              - 'rover/shared/shared_ecam_alerts/**'
+              - 'interfaces/**'
+              - '.github/workflows/rover-pr-build.yml'
+              - '.github/docker/rover-driver-tests.Dockerfile'
+            drivetrain:
+              - 'rover/subsystems/control/drivetrain/**'
+              - 'rover/shared/shared_ecam_alerts/**'
+              - 'interfaces/**'
+              - '.github/workflows/rover-pr-build.yml'
+              - '.github/docker/rover-driver-tests.Dockerfile'
+            camera:
+              - 'rover/subsystems/camera/**'
+              - '.github/workflows/rover-pr-build.yml'
+
   # Check the mock simulator, ROS interfaces, and ECAM aggregation and failover.
   test-rover:
     name: Test Rover Core
+    needs: changes
+    if: needs.changes.outputs.rover-core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -58,6 +101,8 @@ jobs:
   # Check that all mock camera publishers recover after a gateway restart.
   test-camera:
     name: Test Rover Cameras
+    needs: changes
+    if: needs.changes.outputs.camera == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -73,6 +118,8 @@ jobs:
   # Run the real and mock arm suites independently of Rover Core.
   test-arm-drivers:
     name: Test Arm Drivers
+    needs: changes
+    if: needs.changes.outputs.arm == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -117,6 +164,8 @@ jobs:
   # Run the real and mock drivetrain suites independently of Rover Core.
   test-drivetrain-drivers:
     name: Test Drivetrain Drivers
+    needs: changes
+    if: needs.changes.outputs.drivetrain == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
