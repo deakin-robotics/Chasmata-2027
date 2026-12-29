@@ -700,6 +700,7 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
   const bool frames_ok = all_encoder_frames_fresh(now);
   const bool position_ok = all_feedback_fresh(now);
   const bool motors_ok = all_motor_status_safe(now);
+  const bool position_output_ready = position_ok && inside_controller_limits();
   if (frames_ok && motors_ok) {
     if (can_error_active_ && now - last_can_error_ >= FEEDBACK_TIMEOUT)
       can_error_active_ = false;
@@ -715,8 +716,13 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
   if (!startup_ready_ && motion_enabled_ && !fault_latched_ && estop_clear(now) &&
       frames_ok && motors_ok && healthy_since_ != std::chrono::steady_clock::time_point{} &&
       now - healthy_since_ >= RECOVERY_DWELL && joints_stationary()) startup_ready_ = true;
-  if (!motion_inhibited_ && (!position_ok || !inside_controller_limits())) stop_commands();
   using DirectDrive = chasmata_arm_real_driver::msg::DirectDrive;
+  const bool direct_speed_active = std::any_of(joints_.begin(), joints_.end(),
+      [](const JointInfo &joint) { return joint.direct_mode == DirectDrive::SPEED; });
+  // Position control needs a resolved position inside the controller range.
+  // Keep valid direct-speed recovery available when that position is unknown
+  // or outside the narrower controller range.
+  if (!motion_inhibited_ && !position_output_ready && !direct_speed_active) stop_commands();
   for (const auto &joint : joints_) {
     const auto timeout = joint.direct_mode == DirectDrive::POSITION ? POSITION_TIMEOUT : SPEED_TIMEOUT;
     if (joint.direct_mode != DirectDrive::CONTROLLER && now - joint.last_direct_command > timeout) {
@@ -733,7 +739,8 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
     can_msgs::msg::Frame cmd_msg;
     if (!motion_enabled_ || !startup_ready_ || fault_latched_ || !frames_ok || !motors_ok ||
         !estop_clear(now) || overspeed_stop_ || (motion_inhibited_ && !direct_active) ||
-        (!joint.has_position_feedback && joint.direct_mode != DirectDrive::SPEED)) {
+        (!joint.has_position_feedback && joint.direct_mode != DirectDrive::SPEED) ||
+        (!position_output_ready && joint.direct_mode != DirectDrive::SPEED)) {
       cmd_msg = motor_driver_->speed_control(joint.can_id, 0.0f);
     } else if (joint.direct_mode == DirectDrive::SPEED) {
       double speed = joint.direct_value;
