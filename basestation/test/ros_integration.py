@@ -9,9 +9,9 @@ from control_msgs.action import FollowJointTrajectory
 from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Bool, Empty
+from std_msgs.msg import Bool, Empty, String
 from shared_arm_interfaces.msg import ArmJointCommand
-from shared_telemetry_interfaces.msg import ArmMoveItStatus
+from shared_telemetry_interfaces.msg import ArmMoveItStatus, FmaState
 from tf2_ros import Buffer, TransformListener
 
 
@@ -24,13 +24,16 @@ class BaseStationRosTests(unittest.TestCase):
         cls.joints = []
         cls.status = []
         cls.feedback = []
+        cls.arm_mode = None
         cls.node.create_subscription(Empty, "/basestation/heartbeat", lambda msg: cls.heartbeats.append(time.monotonic()), 10)
         cls.node.create_subscription(JointState, "/arm/telemetry/joint_states", lambda msg: cls.joints.append(msg), 10)
         cls.node.create_subscription(ArmMoveItStatus, "/arm/ik/status", lambda msg: cls.status.append(msg), 10)
+        cls.node.create_subscription(FmaState, "/fma/state", lambda msg: setattr(cls, "arm_mode", msg.arm.confirmed), 10)
         cls.node.create_subscription(FollowJointTrajectory.Impl.FeedbackMessage,
             "/arm_controller/follow_joint_trajectory/_action/feedback", lambda msg: cls.feedback.append(msg.feedback), 10)
         cls.target = cls.node.create_publisher(PoseStamped, "/arm/ik/target_pose", 10)
         cls.lock = cls.node.create_publisher(Bool, "/arm/ik/orientation_lock", 10)
+        cls.mode = cls.node.create_publisher(String, "/fma/arm/request", 10)
         cls.joint_command = cls.node.create_publisher(ArmJointCommand, "/arm/driver/joint_commands", 1)
         cls.tf = Buffer()
         cls.listener = TransformListener(cls.tf, cls.node)
@@ -39,6 +42,11 @@ class BaseStationRosTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.node.destroy_node()
         rclpy.shutdown()
+
+    def setUp(self):
+        self.assertTrue(self.wait(lambda: self.mode.get_subscription_count() > 0))
+        self.mode.publish(String(data="POSITION"))
+        self.assertTrue(self.wait(lambda: self.arm_mode == "POSITION"))
 
     def wait(self, predicate, seconds=30):
         deadline = time.monotonic() + seconds
