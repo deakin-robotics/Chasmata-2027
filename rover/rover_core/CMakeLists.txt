@@ -43,6 +43,7 @@ target_include_directories(rover_simulation PUBLIC
 
 add_library(rover_node SHARED
   src/rover/rover_node.cpp
+  src/rover/backend_composition.cpp
   src/rover/fma_control.cpp
   src/drive/mock_drive_backend.cpp
   src/drive/real_drive_backend.cpp
