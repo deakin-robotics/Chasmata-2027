@@ -5,6 +5,8 @@ on:
     paths:
       - 'rover/**'
       - 'interfaces/**'
+      - '.github/workflows/rover-pr-build.yml'
+      - '.github/docker/rover-driver-tests.Dockerfile'
 
 jobs:
   # Check the mock simulator, ROS interfaces, and ECAM aggregation and failover.
@@ -67,3 +69,47 @@ jobs:
 
       - name: Verify camera recovery after gateway restart
         run: bash .github/scripts/test-mock-camera-recovery.sh
+
+  # Run the four arm and drivetrain driver suites independently of Rover Core.
+  test-subsystem-drivers:
+    name: Test Arm and Drivetrain Drivers
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build driver test image
+        run: docker build -f .github/docker/rover-driver-tests.Dockerfile -t rover-driver-tests-ci .
+
+      - name: Run driver suites
+        shell: bash
+        run: |
+          docker run --name rover-driver-tests-ci -e ROS_DOMAIN_ID=149 rover-driver-tests-ci 'set +e
+          source /opt/ros/jazzy/setup.bash
+          source /workspace/install/setup.bash
+          cd /workspace
+          colcon test --executor sequential --packages-select chasmata_arm_real_driver chasmata_arm_mock_driver chasmata_drivetrain_real_driver chasmata_drivetrain_mock_driver --event-handlers console_direct+
+          test_status=$?
+          colcon test-result --verbose
+          result_status=$?
+          if [ "$test_status" -ne 0 ] || [ "$result_status" -ne 0 ]; then exit 1; fi'
+
+      - name: Collect driver test results
+        if: always()
+        shell: bash
+        run: |
+          if docker container inspect rover-driver-tests-ci >/dev/null 2>&1; then
+            for package in chasmata_arm_real_driver chasmata_arm_mock_driver chasmata_drivetrain_real_driver chasmata_drivetrain_mock_driver; do
+              mkdir -p "$RUNNER_TEMP/driver-test-results/$package"
+              docker cp "rover-driver-tests-ci:/workspace/build/$package/test_results/." "$RUNNER_TEMP/driver-test-results/$package/" 2>/dev/null || true
+            done
+          fi
+
+      - name: Upload driver test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm-drivetrain-driver-test-results
+          path: ${{ runner.temp }}/driver-test-results/**
+          if-no-files-found: ignore
