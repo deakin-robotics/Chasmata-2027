@@ -211,7 +211,7 @@ ros2 launch chasmata_arm_real_driver arm_control.launch.py \
   controllers:=/tmp/arm-bench/controllers.yaml
 ```
 
-This starts the robot-state publisher, controller manager, joint-state broadcaster and trajectory controller. Transport and the E-stop authority run separately. Inspect:
+This starts the robot-state publisher, controller manager and joint-state broadcaster. Rover Core hosts the trajectory action and streams setpoints to this driver. Transport and the E-stop authority run separately. Inspect:
 
 ```bash
 ros2 control list_controllers
@@ -223,7 +223,7 @@ ros2 topic echo /motor_stat_1
 ros2 topic echo /motor_stat_2
 ```
 
-Confirm the CAN ID, measured position, stationary velocity and absence of motor faults. A position outside the controller window blocks trajectories; direct control can move beyond the window, so verify the physical path and calibration. Status explains why motion is inhibited.
+Confirm the CAN ID, measured position, stationary velocity and absence of motor faults. Rover Core rejects trajectory targets outside configured joint limits, and this driver independently validates received position setpoints against its configured limits. Status explains why motion is inhibited.
 
 ## E-stop authority and rearm
 
@@ -247,8 +247,10 @@ Require `success: true`. Rearm captures the measured pose and waits for a fresh 
 
 Rover Core owns the public trajectory action and all mode, lock and joystick
 policy. Both mock and real drivers receive joint setpoints on the same command
-topic. For a secured standalone bench check with Rover Core stopped, the shared
-contract can be exercised directly:
+topic. The following direct publisher is **secured bench-only**: stop Rover
+Core, isolate and support the hardware, and use the live E-stop authority before
+publishing commands. Do not use it during normal operation because it bypasses
+Rover Core policy.
 
 ```bash
 ros2 topic pub --rate 20 /arm/driver/joint_commands shared_arm_interfaces/msg/ArmJointCommand \
@@ -323,7 +325,7 @@ colcon test-result --verbose
 | Rearm says motion disabled | Enable only the commissioned local URDF copy and restart the launch using that path. |
 | Rearm needs healthy feedback/E-stop | All configured joints must respond; confirm a single live authority and no motor faults. |
 | Position ambiguous/out of limits | Measured encoder coordinate, configured limits and physical turn reference; do not redefine zero automatically. |
-| Direct command ignored | Check ID, mode, units, ownership token, fresh feedback and any latched fault. |
+| Direct command ignored | Check ID, units, configured limits, fresh feedback and any latched fault. |
 | Motion stops after 250 or 500 ms | Stream direct speed or position commands, respectively, at 10 Hz or faster. |
 | Interface errors/bus-off | Inspect `ip -details -statistics link show`; repair the bus, verify position and send a fresh command; rearm if a fault is latched. |
 

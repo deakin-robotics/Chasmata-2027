@@ -327,6 +327,10 @@ TEST_F(ArmBackendSelection, MockLockedPositionIgnoresJoyAfterStoppingWrist)
   auto mode = client->create_publisher<std_msgs::msg::String>("/fma/arm/request", 10);
   auto joy = client->create_publisher<sensor_msgs::msg::Joy>("/arm/control/joy", 10);
   auto orientation_lock = client->create_publisher<std_msgs::msg::Bool>("/arm/ik/orientation_lock", 10);
+  bool latest_orientation_lock_state = true;
+  auto orientation_lock_state = client->create_subscription<std_msgs::msg::Bool>(
+    "/arm/ik/orientation_lock/state", rclcpp::QoS(1).reliable().transient_local(),
+    [&](const std_msgs::msg::Bool & message) { latest_orientation_lock_state = message.data; });
   shared_telemetry_interfaces::msg::FmaState fma;
   auto fma_sub = client->create_subscription<shared_telemetry_interfaces::msg::FmaState>("/fma/state",
     rclcpp::QoS(1).reliable().transient_local(),
@@ -349,8 +353,9 @@ TEST_F(ArmBackendSelection, MockLockedPositionIgnoresJoyAfterStoppingWrist)
   };
   ASSERT_TRUE(spin_until([&] {
     return joy->get_subscription_count() > 0 && orientation_lock->get_subscription_count() > 0 &&
-      commands->get_publisher_count() > 0;
+      commands->get_publisher_count() > 0 && orientation_lock_state->get_publisher_count() > 0;
   }, 2s));
+  ASSERT_TRUE(spin_until([&] { return !latest_orientation_lock_state; }, 1s));
 
   std_msgs::msg::String request;
   request.data = "POSITION";
@@ -372,7 +377,7 @@ TEST_F(ArmBackendSelection, MockLockedPositionIgnoresJoyAfterStoppingWrist)
   orientation_lock->publish(locked);
   ASSERT_TRUE(spin_until([&] {
     const auto found = std::find(latest.velocity_joint_names.begin(), latest.velocity_joint_names.end(), "yaw_joint");
-    return found != latest.velocity_joint_names.end() &&
+    return latest_orientation_lock_state && found != latest.velocity_joint_names.end() &&
       latest.velocities[static_cast<size_t>(found - latest.velocity_joint_names.begin())] == 0.0;
   }, 1s));
   const auto commands_after_lock_stop = command_count;
@@ -383,6 +388,9 @@ TEST_F(ArmBackendSelection, MockLockedPositionIgnoresJoyAfterStoppingWrist)
     std::this_thread::sleep_for(5ms);
   }
   EXPECT_EQ(command_count, commands_after_lock_stop);
+  locked.data = false;
+  orientation_lock->publish(locked);
+  ASSERT_TRUE(spin_until([&] { return !latest_orientation_lock_state; }, 1s));
   executor.remove_node(client);
   executor.remove_node(node);
 }

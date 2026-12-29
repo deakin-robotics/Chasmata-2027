@@ -52,6 +52,7 @@ come from `/arm/telemetry/joint_states`.
 | --- | --- | --- |
 | GUI → BaseStation | `/arm/ik/target_pose` topic | Requests a MoveIt target pose. |
 | GUI → Rover and BaseStation | `/arm/ik/orientation_lock` topic | Chooses locked or unlocked positioning behavior. |
+| Rover Core → BaseStation | `/arm/ik/orientation_lock/state` topic | Confirms the effective lock state before MoveIt planning and execution. |
 | BaseStation → Rover | `/arm_controller/follow_joint_trajectory` action | Sends the planned trajectory to Rover Control. |
 | Rover Core → selected arm driver | `/arm/driver/joint_commands` topic | Sends trajectory position setpoints and manual or unlocked-wrist velocity setpoints to either backend. |
 | BaseStation → GUI | `/arm/ik/status` topic | Reports planning and execution progress. |

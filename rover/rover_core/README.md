@@ -24,7 +24,7 @@ button) to rearm the selected driver; mode selection remains a separate action.
 Development uses the mock driver by default; production uses the real one.
 
 For an isolated ROS-domain integration check with a simulated CAN bus and the
-real trajectory controller, source the workspace and run:
+real arm driver backend, source the workspace and run:
 
 ```bash
 ROS_DOMAIN_ID=196 python3 rover/rover_core/test/position_stack_sim.py
@@ -72,7 +72,7 @@ From `rover/rover_core`, run:
 docker compose up --build prod
 ```
 
-Production starts the real drivetrain and arm backends, the arm controller and
+Production starts the real drivetrain and arm backends, the arm driver and
 the SocketCAN bridge. It does not configure the CAN interface or provide the
 E-stop authority. Use `/arm/rearm` through Rover Core (or the GUI Clear Faults
 button) to rearm the driver when required, then select the desired arm mode. Synthetic camera feeds run in

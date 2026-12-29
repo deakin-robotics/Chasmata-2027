@@ -53,11 +53,8 @@ The joint assignments and folded angles persist in the profile. The captured mul
 | E-stop asserted before the first clear heartbeat | Block motion | Clear via live authority and send a fresh command once the startup checks pass |
 | E-stop asserted after the first clear heartbeat, or clear heartbeat expires after 500 ms | Latch inhibit | Clear via live authority, then explicit rearm |
 | Direct position refresh exceeds 500 ms or speed refresh exceeds 250 ms | Clear direct commands and request zero speed | Start a fresh command stream |
-| Ownership lease expires after a recoverable stop | Revoke the ownership token without latching | Acquire ownership again after feedback recovers |
-| Ownership lease expires otherwise | Latch inhibit | Restore the lease authority, rearm and request ownership |
-| Nonfinite or out-of-limit controller command during enabled controller motion | Hold the last valid commanded position | End the active goal and send a replacement |
+| Nonfinite or out-of-limit position setpoint during enabled position control | Hold the last valid commanded position | End the active goal and send a replacement |
 | Direct-control release | Clear direct commands and request zero speed | Submit a fresh direct command or trajectory |
-| Direct command during active trajectory | Reject except direct wrist control with unlocked Position ownership | Cancel the goal before other direct control |
 | Lifecycle deactivation/error/shutdown | Stop requests and publish inactive readiness | Restore the driver and rearm if reactivating the same hardware interface |
 | Host/process failure or complete CAN/power loss | Host cannot guarantee delivery or stopping | Independent motor watchdog, brakes/support and hardware stop required |
 
@@ -69,7 +66,7 @@ A single rover-side safety authority must publish `/estop` continuously, includi
 
 DirectDrive position and speed commands must be streamed at least 10 Hz while held. The existing message has no source timestamp or sequence field: the lease measures receipt time. Loss detection cannot distinguish a delayed upstream command arriving as new; keep upstream queues bounded and implement a stamped authority contract before remote deployment.
 
-A newly accepted and Rover-approved trajectory can enable controller output when the arm is healthy. Unlocked Position permits direct wrist control alongside the trajectory; locked Position reserves all joints for the trajectory. The controller has path tolerance 0.15 rad, goal tolerance 0.02 rad and goal-time tolerance 3 s in the full-arm profile. These are provisional commissioning values; validate them against the real mechanism. Clients can supply their own tolerances, so require approved action clients during testing.
+Rover Core validates and executes trajectory actions, then streams joint setpoints to the selected driver. In unlocked Position, joystick input can control the wrist alongside a proximal trajectory; in locked Position, wrist joystick input is ignored and the trajectory controls all six joints. The driver independently validates each setpoint and retains hardware safety checks. The full-arm profile uses path tolerance 0.15 rad, goal tolerance 0.02 rad and goal-time tolerance 3 s. These are provisional commissioning values; validate them against the real mechanism. Clients can supply their own tolerances, so require approved action clients during testing.
 
 ### Folded startup with a legacy wrapped-encoder profile
 

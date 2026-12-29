@@ -51,7 +51,7 @@ export class ArmMoveItIkProvider {
   private requestSequence = 0;
   private activeStartedAt: number | null = null;
 
-  /** Synchronizes orientation ownership without submitting a target. */
+  /** Sends the requested lock state without submitting a target. */
   synchronizeOrientationLock(locked: boolean): void {
     const topics = this.ensureTopics();
     if (!topics) return;

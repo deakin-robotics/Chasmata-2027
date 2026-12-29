@@ -15,7 +15,8 @@ ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
     throw std::invalid_argument("arm_manual_speed_rad_s must contain six positive finite values");
   std::copy(speeds.begin(), speeds.end(), manual_speeds_.begin());
   for (const auto * name : kJointNames) { positions_[name] = 0.0; velocities_[name] = 0.0; }
-  orientation_publisher_ = node_.create_publisher<std_msgs::msg::UInt8>("/arm/ik/position_mode", rclcpp::QoS(1).reliable().transient_local());
+  orientation_lock_state_publisher_ = node_.create_publisher<std_msgs::msg::Bool>(
+    "/arm/ik/orientation_lock/state", rclcpp::QoS(1).reliable().transient_local());
   joint_command_publisher_ = node_.create_publisher<shared_arm_interfaces::msg::ArmJointCommand>(
     "/arm/driver/joint_commands", rclcpp::QoS(rclcpp::KeepLast(1)).reliable());
   joint_state_subscription_ = node_.create_subscription<sensor_msgs::msg::JointState>("/arm/telemetry/joint_states", 10,
@@ -29,12 +30,13 @@ ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
       if (orientation_locked_) {
         publish_joint_command({}, {{"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
       }
+      publish_orientation_lock_state();
     }));
   trajectory_server_ = rclcpp_action::create_server<FollowJointTrajectory>(&node_, "/arm_controller/follow_joint_trajectory",
       std::bind(&ArmControlBackend::handle_goal, this, std::placeholders::_1, std::placeholders::_2),
       std::bind(&ArmControlBackend::handle_cancel, this, std::placeholders::_1),
       std::bind(&ArmControlBackend::handle_accepted, this, std::placeholders::_1));
-  publish_orientation();
+  publish_orientation_lock_state();
 }
 void ArmControlBackend::request_mode(const std::string & mode)
 {
@@ -51,11 +53,11 @@ std::optional<bool> ArmControlBackend::take_mode_result()
     {"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
   return true;
 }
-void ArmControlBackend::publish_orientation()
+void ArmControlBackend::publish_orientation_lock_state()
 {
-  std_msgs::msg::UInt8 message;
-  message.data = orientation_locked_ ? 2 : 1;
-  orientation_publisher_->publish(message);
+  std_msgs::msg::Bool message;
+  message.data = orientation_locked_;
+  orientation_lock_state_publisher_->publish(message);
 }
 void ArmControlBackend::on_joint_state(const sensor_msgs::msg::JointState & message)
 {

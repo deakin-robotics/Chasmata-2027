@@ -98,10 +98,10 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](real/chasma
 | Interface | Type | Purpose |
 | --- | --- | --- |
 | `/arm/driver/joint_commands` | `shared_arm_interfaces/msg/ArmJointCommand` | Joint position setpoints in radians and velocity setpoints in radians per second |
+| `/arm/ik/orientation_lock/state` | `std_msgs/msg/Bool` | Rover Core's effective lock state for BaseStation MoveIt coordination |
 | `/estop` | `std_msgs/msg/Bool` | Live stop state; clear heartbeat expires after 500 ms |
 | `/arm/rearm` | `std_srvs/srv/Trigger` | Rover Core's backend-neutral recovery service; forwards to the selected driver's `/arm/driver/rearm` |
 | `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Physically confirm calibrated encoder turn after feedback loss |
-| `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Control gated trajectory action in radians |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Core trajectory action; generated setpoints use the shared command topic |
 | `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz joint position and velocity feedback for Rover, GUI, and MoveIt |
 | `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate at 1 Hz and immediate fault/safety changes |

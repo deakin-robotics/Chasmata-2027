@@ -35,7 +35,7 @@ The mission-control interface is inspired by the Airbus glass cockpit philosophy
 - [Electronic Centralized Advisory Monitor (ECAM) and System Display (SD)](docs/ecam-and-system-display.md) — alert behaviour, operator procedures, shared alert architecture, and subsystem display pages.
 - [ECAM Code Dictionary](docs/ecam-code-dictionary.md) — stable alert codes, severities, display text, and meanings.
 - [Telemetry requirements](docs/telemetry-requirements.md) — FMA, ECAM, and System Display (SD) telemetry, update rates, and recovery behaviour.
-- [Arm inverse kinematics](docs/arm-ik.md) — URDF model, browser-side IK solver, and the future joint-angle command handoff.
+- [Arm inverse kinematics](docs/arm-ik.md) — URDF display model and the BaseStation MoveIt planning and trajectory flow.
 - [WebRTC camera stream](docs/webrtc-camera-stream.md) — MediaMTX/WHEP architecture, camera contract, and local media-stack runbook.
 - [Mock rover](../rover/rover_core/README.md) — ROS 2 feedback simulator for GUI integration testing.
 

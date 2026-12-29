@@ -19,7 +19,7 @@ from rclpy.node import Node
 from can_msgs.msg import Frame
 from control_msgs.action import FollowJointTrajectory
 from sensor_msgs.msg import Joy
-from std_msgs.msg import Bool, String, UInt8
+from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 from shared_telemetry_interfaces.msg import ArmControlStatus, FmaState
 from trajectory_msgs.msg import JointTrajectoryPoint
@@ -40,7 +40,7 @@ class SimulatedArm(Node):
         self.unexpected_locked_wrist_motion = False
         self.fma = None
         self.status = None
-        self.position_mode = 0
+        self.orientation_locked = None
         self.rx = self.create_publisher(Frame, '/socketcan_bridge/rx', 100)
         self.estop = self.create_publisher(Bool, '/estop', 10)
         self.joy = self.create_publisher(Joy, '/arm/control/joy', 10)
@@ -49,7 +49,7 @@ class SimulatedArm(Node):
         self.create_subscription(Frame, '/socketcan_bridge/tx', self.on_tx, 100)
         self.create_subscription(FmaState, '/fma/state', self.on_fma, 10)
         self.create_subscription(ArmControlStatus, '/arm/control/status', self.on_status, 10)
-        self.create_subscription(UInt8, '/arm/ik/position_mode', self.on_position_mode, 10)
+        self.create_subscription(Bool, '/arm/ik/orientation_lock/state', self.on_orientation_lock_state, 10)
         self.rearm = self.create_client(Trigger, '/arm/rearm')
         self.action = ActionClient(self, FollowJointTrajectory, '/arm_controller/follow_joint_trajectory')
         self.create_timer(0.02, self.publish_feedback)
@@ -61,8 +61,8 @@ class SimulatedArm(Node):
     def on_status(self, msg):
         self.status = msg
 
-    def on_position_mode(self, msg):
-        self.position_mode = msg.data
+    def on_orientation_lock_state(self, msg):
+        self.orientation_locked = msg.data
 
     @property
     def count(self):
@@ -84,9 +84,9 @@ class SimulatedArm(Node):
             if joint == 1 and self.speeds[joint]:
                 self.observed_motion = True
             if joint == 4 and self.speeds[joint] and self.status:
-                if self.position_mode == 1 and not self.status.motion_inhibited:
+                if self.orientation_locked is False and not self.status.motion_inhibited:
                     self.observed_wrist_during_trajectory = True
-                if self.position_mode == 2:
+                if self.orientation_locked is True:
                     self.unexpected_locked_wrist_motion = True
 
     def publish_feedback(self):
@@ -137,7 +137,7 @@ def main():
                 f'urdf:={profile}', f'controllers:={controllers}',
             ], stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
             children.append(subprocess.Popen([
-                'ros2', 'run', 'rover', 'rover', '--ros-args', '-p', 'arm_backend:=real',
+                'ros2', 'run', 'rover_core', 'rover', '--ros-args', '-p', 'arm_backend:=real',
                 '-p', 'arm_manual_speed_rad_s:=[0.1,0.1,0.1,0.1,0.1,0.1]',
             ], stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
             node.wait(lambda: node.status is not None and node.status.hardware_active and
@@ -160,14 +160,14 @@ def main():
             message.data = 'POSITION'; node.mode.publish(message)
             node.wait(lambda: node.fma is not None and node.fma.arm.confirmed == 'POSITION', 8, 'Position confirmation')
             node.wait(node.action.server_is_ready, 5, 'trajectory gateway')
-            node.wait(lambda: node.position_mode == 1, 3, 'unlocked Position mode')
+            node.wait(lambda: node.orientation_locked is False, 3, 'unlocked orientation state')
             for number in range(2):
                 if number == 1:
                     if full:
                         node.joy_wrist = 0.0
                         node.wait(lambda: node.speeds[4] == 0, 3, 'wrist neutral')
                     locked = Bool(); locked.data = True; node.lock.publish(locked)
-                    node.wait(lambda: node.position_mode == 2, 5, 'locked Position mode')
+                    node.wait(lambda: node.orientation_locked is True, 5, 'locked orientation state')
                     if full: node.joy_wrist = 0.5
                 elif full:
                     node.joy_wrist = 0.5
@@ -194,7 +194,7 @@ def main():
             node.wait(lambda: node.fma is not None and node.fma.arm.confirmed == 'MANUAL', 8, 'return to Manual')
             message.data = 'POSITION'; node.mode.publish(message)
             node.wait(lambda: node.fma is not None and node.fma.arm.confirmed == 'POSITION', 8, 'second Position confirmation')
-            node.wait(lambda: node.position_mode == 2, 3, 'locked watchdog Position mode')
+            node.wait(lambda: node.orientation_locked is True, 3, 'locked watchdog orientation state')
             goal = FollowJointTrajectory.Goal()
             names = ['base_joint', 'shoulder_joint', 'elbow_joint', 'yaw_joint', 'pitch_joint', 'roll_joint']
             goal.trajectory.joint_names = names if full else names[:1]

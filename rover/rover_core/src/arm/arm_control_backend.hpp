@@ -2,7 +2,7 @@
 
 #include "../rover/rover_node_impl.hpp"
 #include "rover/arm_backend.hpp"
-#include <std_msgs/msg/u_int8.hpp>
+#include <std_msgs/msg/bool.hpp>
 #include <shared_arm_interfaces/msg/arm_joint_command.hpp>
 #include <shared_telemetry_interfaces/msg/arm_control_status.hpp>
 
@@ -27,7 +27,7 @@ public:
   void request_mode(const std::string & mode) override;
   void cancel_mode_request() override;
   std::optional<bool> take_mode_result() override;
-  void tick() override { publish_orientation(); }
+  void tick() override { publish_orientation_lock_state(); }
   void on_joy(const sensor_msgs::msg::Joy & message) override;
 private:
   void on_joint_state(const sensor_msgs::msg::JointState & message);
@@ -40,7 +40,7 @@ private:
   void execute_trajectory(const std::shared_ptr<GoalHandleTrajectory> & goal_handle);
   void publish_joint_command(const std::map<std::string, double> & positions,
     const std::map<std::string, double> & velocities = {});
-  void publish_orientation();
+  void publish_orientation_lock_state();
   std::mutex joints_mutex_;
   std::map<std::string, double> positions_;
   std::map<std::string, double> velocities_;
@@ -68,7 +68,7 @@ private:
   rclcpp::Publisher<shared_arm_interfaces::msg::ArmJointCommand>::SharedPtr joint_command_publisher_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_state_subscription_;
   rclcpp::Subscription<shared_telemetry_interfaces::msg::ArmControlStatus>::SharedPtr status_subscription_;
-  rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr orientation_publisher_;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr orientation_lock_state_publisher_;
   std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions_;
   rclcpp_action::Server<FollowJointTrajectory>::SharedPtr trajectory_server_;
 };

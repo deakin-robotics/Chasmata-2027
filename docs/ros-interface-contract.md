@@ -427,20 +427,21 @@ Example message:
 data: true
 ```
 
-### Arm IK position mode
+### Arm IK effective orientation lock state
 
 ```yaml
-topic: /arm/ik/position_mode
-type: std_msgs/msg/UInt8
-publisher: Rover Control arm backend
+topic: /arm/ik/orientation_lock/state
+type: std_msgs/msg/Bool
+publisher: Rover Core arm backend
 subscriber: Base-station MoveIt bridge
 contract:
-  data: {type: uint8, enum: [0, 1, 2]}
+  data: {type: bool}
 behavior:
-  values: {0: unavailable, 1: unlocked, 2: locked}
   publish_on_startup: true
+  publish_while_running: true
+  publish_on_lock_request: true
   qos: {reliability: reliable, durability: transient_local, depth: 1}
-purpose: Reports Rover Core's arm orientation mode for MoveIt coordination.
+purpose: Confirms Rover Core received the requested lock state before MoveIt plans or executes a trajectory.
 ```
 
 ### MoveIt target pose
