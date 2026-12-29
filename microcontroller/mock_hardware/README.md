@@ -104,7 +104,7 @@ Inspect feedback with:
 ros2 topic echo /motor_stat_1
 ```
 
-The normal arm driver's E-stop, feedback freshness, and command-rearming requirements still apply. Receiving feedback does not by itself enable movement commands. See the [arm driver documentation](../../rover/subsystems/control/arm/real/rover_ws/src/chasmata_arm_real_driver/README.md) for command and controller usage.
+The normal arm driver's E-stop, feedback freshness, and command-rearming requirements still apply. Receiving feedback does not by itself enable movement commands. See the [arm driver documentation](../../rover/subsystems/control/arm/real/chasmata_arm_real_driver/README.md) for command and controller usage.
 
 ### Check arm feedback without starting the arm driver
 

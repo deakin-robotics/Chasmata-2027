@@ -5,7 +5,7 @@ This is a tracked artifact, **not** an acceptance certificate.
 | Requirement / reviewer item | Implemented evidence | Status / required next proof |
 |---|---|---|
 | Forrest: colcon build | Two ament packages, CMake + interface generation | Passed in the existing Jazzy development container for the single-adapter change; not hardware validation |
-| Forrest: launch | `launch/diagnostics.launch.py` starts diagnostics-only node and accepts one serial configuration | Default-disabled launch and opt-in four-address probe passed with one simulated serial adapter |
+| Forrest: launch | `config/diagnostics.launch.py` starts diagnostics-only node and accepts one serial configuration | Default-disabled launch and opt-in four-address probe passed with one simulated serial adapter |
 | Forrest: README | `README.md` covers build, launch and limits | Delivered |
 | Forrest: GUI message (address, speed, direction, result) | Read-only `WheelTelemetry` / `DrivetrainTelemetry`, separating commanded, measured and communication result; no motor-command interface | Logging-only intent confirmed by Forrest; topic name, rate and publisher **not signed off** by operator interface team |
 | Wheel speed translated to motor speed and direction | `core::translateWheelSpeed` handles wheel rad/s, 50:1 configurable ratio, mirror direction | Unit tested; raw Modbus speed scaling/control words **UNVERIFIED** |

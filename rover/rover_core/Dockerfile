@@ -19,8 +19,8 @@ COPY interfaces/shared_telemetry_interfaces /workspace/src/shared_telemetry_inte
 COPY interfaces/shared_arm_interfaces /workspace/src/shared_arm_interfaces
 COPY rover/subsystems/control/drivetrain/interfaces /workspace/src/rover_drivetrain_interfaces
 COPY rover/shared/shared_ecam_alerts /workspace/src/shared_ecam_alerts
-COPY rover/subsystems/control/arm/real/rover_ws/src/rover_arm_interfaces /workspace/src/rover_arm_interfaces
-COPY rover/subsystems/control/arm/real/rover_ws/src/chasmata_arm_real_driver /workspace/src/chasmata_arm_real_driver
+COPY rover/subsystems/control/arm/real/rover_arm_interfaces /workspace/src/rover_arm_interfaces
+COPY rover/subsystems/control/arm/real/chasmata_arm_real_driver /workspace/src/chasmata_arm_real_driver
 COPY rover/subsystems/control/arm/mock/chasmata_arm_mock_driver /workspace/src/chasmata_arm_mock_driver
 COPY rover/subsystems/control/drivetrain/mock/chasmata_drivetrain_mock_driver /workspace/src/chasmata_drivetrain_mock_driver
 COPY rover/subsystems/control/drivetrain/real/chasmata_drivetrain_real_driver/include/chasmata_drivetrain_real_driver/ecam_fault_monitor.hpp /workspace/src/chasmata_drivetrain_real_driver/include/chasmata_drivetrain_real_driver/ecam_fault_monitor.hpp

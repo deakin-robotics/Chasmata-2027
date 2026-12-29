@@ -1,6 +1,6 @@
 # Rover arm control
 
-ROS 2 Jazzy control stack for the rover's six degree of freedom arm. The arm uses `ros2_control` and CAN. The end effector has a separate driver. Start with the [driver operating guide](real/rover_ws/src/chasmata_arm_real_driver/README.md) and [hardware commissioning guide](docs/hardware-commissioning.md).
+ROS 2 Jazzy control stack for the rover's six degree of freedom arm. The arm uses `ros2_control` and CAN. The end effector has a separate driver. Start with the [driver operating guide](real/chasmata_arm_real_driver/README.md) and [hardware commissioning guide](docs/hardware-commissioning.md).
 
 The driver starts inhibited. Its default hardware profile disables motion. Mock tests do not establish that a gravity loaded physical arm will remain supported after CAN, motor power or torque loss. Keep physical motion disabled until the commissioning gates are satisfied.
 
@@ -95,7 +95,7 @@ Both status replies are 8-byte frames from the responding motor's CAN ID. These 
 | `0xAE` | `data[6]` | `0` disabled; `1` voltage; `2` current; `3` speed; `4` position | Controller mode |
 | `0xAE` | `data[7]` | Bit flags: 0 voltage, 1 current, 2 temperature, 3 encoder, 6 hardware, 7 software | Faults |
 
-The A4/Ae response layout and units are implemented in [`motor.cpp`](real/rover_ws/src/chasmata_arm_real_driver/src/motor.cpp). Bytes not listed above are unused by this parser.
+The A4/Ae response layout and units are implemented in [`motor.cpp`](real/chasmata_arm_real_driver/src/motor.cpp). Bytes not listed above are unused by this parser.
 
 ## Interfaces and safety behavior
 
@@ -119,7 +119,7 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](real/rover_
 
 The driver latches inhibition on E-stop assertion or heartbeat loss after the first clear heartbeat, ordinary ownership lease loss, and lifecycle shutdown or error. Feedback loss, reported motor faults, overspeed and CAN errors stop motion and allow a fresh command once the respective condition clears. If the ownership lease expires after a recoverable stop, the token is revoked without latching; Rover must acquire ownership again. An invalid controller target holds the last valid commanded position. A stop request cannot cross a disconnected CAN bus or guarantee torque after power loss. See the commissioning guide for recovery steps and physical stop requirements.
 
-Direct drive can move beyond both software position windows. Trajectories still enforce their configured position bounds. Read the [direct-drive operating procedure](real/rover_ws/src/chasmata_arm_real_driver/README.md#streamed-direct-control) before operating the mechanism.
+Direct drive can move beyond both software position windows. Trajectories still enforce their configured position bounds. Read the [direct-drive operating procedure](real/chasmata_arm_real_driver/README.md#streamed-direct-control) before operating the mechanism.
 
 An unresolved encoder position allows direct speed with fresh feedback and blocks position control for the affected joint. After encoder feedback is lost, the driver retains its prior turn reference and resumes tracking at the closest equivalent angle when feedback returns. The folded-pose confirmation service restores a calibrated turn reference after a physical check.
 
@@ -131,7 +131,10 @@ rover/subsystems/control/arm/
 |-- mock/chasmata_arm_mock_driver/
 `-- real/
     |-- config/                 # Real hardware and operator configuration
-    `-- rover_ws/src/           # Real driver and its ROS workspace packages
+    |-- chasmata_arm_real_driver/
+    |-- nobleo_socketcan_bridge/ # Upstream SocketCAN bridge package
+    |-- rover_arm_interfaces/
+    `-- rover_end_effector_driver/
 ```
 
-The single-joint profile is an example with motion disabled and provisional limits. Calibrate it for the secured motor before enabling a local bench copy. The detailed commands, Docker build, mock setup, raw CAN inspection, direct control and fault recovery procedures are in the [driver README](real/rover_ws/src/chasmata_arm_real_driver/README.md).
+The single-joint profile is an example with motion disabled and provisional limits. Calibrate it for the secured motor before enabling a local bench copy. The detailed commands, Docker build, mock setup, raw CAN inspection, direct control and fault recovery procedures are in the [driver README](real/chasmata_arm_real_driver/README.md).

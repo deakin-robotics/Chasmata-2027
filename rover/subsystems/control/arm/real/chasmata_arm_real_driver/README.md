@@ -67,9 +67,9 @@ Run these commands **inside the container, from the repository root**. Use the e
 source /opt/ros/jazzy/setup.bash
 colcon build --base-paths \
   interfaces/shared_telemetry_interfaces \
-  rover/subsystems/control/arm/rover_ws/src/rover_arm_interfaces \
-  rover/subsystems/control/arm/rover_ws/src/chasmata_arm_real_driver \
-  rover/subsystems/control/arm/rover_ws/src/nobleo_socketcan_bridge \
+  rover/subsystems/control/arm/real/rover_arm_interfaces \
+  rover/subsystems/control/arm/real/chasmata_arm_real_driver \
+  rover/subsystems/control/arm/real/nobleo_socketcan_bridge \
   --packages-up-to chasmata_arm_real_driver nobleo_socketcan_bridge \
   --symlink-install
 source install/setup.bash
@@ -350,7 +350,7 @@ This only resolves the encoder turn; it does not home, enable or move the motor.
 Run regression checks in the sourced container after building:
 
 ```bash
-colcon test --base-paths rover/subsystems/control/arm/rover_ws/src/chasmata_arm_real_driver \
+colcon test --base-paths rover/subsystems/control/arm/real/chasmata_arm_real_driver \
   --packages-select chasmata_arm_real_driver
 colcon test-result --verbose
 (cd microcontroller/mock_hardware && python3 -m unittest test_usb_mock_bridge -v)

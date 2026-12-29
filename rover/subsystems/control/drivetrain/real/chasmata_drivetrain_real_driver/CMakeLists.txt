@@ -75,7 +75,7 @@ target_link_libraries(direct_drive_relay ${PROJECT_NAME}_core)
 install(TARGETS drivetrain_diagnostics_node check_drivetrain_plugin direct_drive_relay
   DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include)
-install(DIRECTORY launch config docs urdf DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY config docs urdf DESTINATION share/${PROJECT_NAME})
 install(FILES README.md DESTINATION share/${PROJECT_NAME})
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)

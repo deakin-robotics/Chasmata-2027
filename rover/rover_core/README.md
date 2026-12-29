@@ -60,8 +60,8 @@ For a first setup, run from the repository root, then edit the copied files:
 ```bash
 cp rover/subsystems/control/arm/real/config/arm_hardware.example.yaml rover/subsystems/control/arm/real/config/arm_hardware.yaml
 cp rover/rover_core/config/arm_manual.example.yaml rover/subsystems/control/arm/real/config/arm_manual.yaml
-cp rover/subsystems/control/arm/real/rover_ws/src/chasmata_arm_real_driver/urdf/robot_arm.urdf rover/subsystems/control/arm/real/config/robot_arm.urdf
-cp rover/subsystems/control/arm/real/rover_ws/src/chasmata_arm_real_driver/config/arm_controllers.yaml rover/subsystems/control/arm/real/config/arm_controllers.yaml
+cp rover/subsystems/control/arm/real/chasmata_arm_real_driver/urdf/robot_arm.urdf rover/subsystems/control/arm/real/config/robot_arm.urdf
+cp rover/subsystems/control/arm/real/chasmata_arm_real_driver/config/arm_controllers.yaml rover/subsystems/control/arm/real/config/arm_controllers.yaml
 ```
 
 Connect the real E-stop authority that continuously publishes `/estop`, and
