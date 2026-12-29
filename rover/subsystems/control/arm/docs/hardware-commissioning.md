@@ -61,7 +61,7 @@ The joint assignments and folded angles persist in the profile. The captured mul
 
 These categories are explicit coverage, not a claim to account for every possible physical fault. Unreported overtemperature/current/voltage faults, silent encoder zero resets, mechanical failures, joint collisions and multiple competing publishers cannot be fully detected from these two CAN status payloads. The URDF has no validated collision geometry. Software command limiting does not establish the motor's actual speed/current limits.
 
-Set `speed_limit_margin_rad` in the real driver's `arm_driver.yaml`. It applies to every joint and defaults to `0.02` rad. The value must be finite and non-negative. Select and validate it during commissioning against the arm's speed, stopping behavior and physical limits. Pass a commissioned file to `arm_control.launch.py` with `driver_config:=/path/to/arm_driver.yaml`; restart the driver after changing it.
+Set `speed_limit_margin_rad` in the real driver's `arm_config.yaml`. It applies to every joint and defaults to `0.02` rad. The value must be finite and non-negative. Select and validate it during commissioning against the arm's speed, stopping behavior and physical limits. Pass a commissioned file to `arm_control.launch.py` with `config:=/path/to/arm_config.yaml`; restart the driver after changing it.
 
 ### Heartbeats and command authority
 
@@ -98,7 +98,7 @@ Copy the supplied URDF and controller YAML into a reviewed bench profile. The la
 
 ```bash
 ros2 launch chasmata_arm_real_driver arm_control.launch.py \
-  urdf:=/absolute/path/bench.urdf controllers:=/absolute/path/bench_controllers.yaml
+  urdf:=/absolute/path/bench.urdf config:=/absolute/path/bench_controllers.yaml
 ```
 
 For a secured single-motor test, configure only that joint in the URDF's `ros2_control` block and the controller YAML. Use the verified CAN ID, encoder range and conservative velocity. Do not spoof the other five joints or relax the all-configured-joints health checks.

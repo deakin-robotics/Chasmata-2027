@@ -1,4 +1,0 @@
-/**:
-  ros__parameters:
-    # Distance from each joint limit at which outward speed is stopped.
-    speed_limit_margin_rad: 0.02

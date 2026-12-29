@@ -17,7 +17,7 @@ setpoints in radians per second through `/arm/driver/joint_commands`. The
 selected driver executes those commands and reports joint feedback and health.
 Copy `config/arm_manual.example.yaml` to configure six positive Manual speed
 limits in radians per second, within the commissioned joint limits; pass its
-path as `arm_manual_config:=<path>`. The real driver launch starts the
+path as `arm_config:=<path>`. The real driver launch starts the
 joint-state broadcaster; Rover Core hosts `/arm_controller/follow_joint_trajectory`.
 Use Rover Core's `/arm/rearm` service (also called by the GUI's Clear Faults
 button) to rearm the selected driver; mode selection remains a separate action.
@@ -42,29 +42,27 @@ docker compose up --build
 ```
 
 For the production stack, configure the drivetrain as described in its README.
-In `rover/subsystems/control/arm/real/config`, create these local, untracked files:
+In `rover/subsystems/control/arm/real/config`, create one local, untracked
+`arm_config.yaml` from `arm_config.example.yaml`. Set the commissioned CAN
+interface, Manual speeds in radians per second, outward-speed margin, and
+joint-state broadcaster settings there. Also place the arm team's supplied
+`robot_arm.urdf` in that directory. The real driver does not start a trajectory
+controller; Rover Core streams trajectory setpoints to the shared driver
+command topic.
 
-- `arm_hardware.yaml`: copy `arm_hardware.example.yaml` and set the actual,
-  already configured SocketCAN interface.
-- `arm_manual.yaml`: copy `rover/rover_core/config/arm_manual.example.yaml` and
-  set the six commissioned Manual speeds in radians per second.
-- `arm_driver.yaml`: copy the arm driver's `config/arm_driver.yaml` and set the
-  commissioned outward-speed margin in radians.
-- `robot_arm.urdf` and `arm_controllers.yaml`: copy the arm driver's URDF and
-  joint-state broadcaster YAML, then use the arm team's commissioned values.
-  Motion is disabled in the supplied URDF. The real driver does not start a
-  trajectory controller; Rover Core streams trajectory setpoints to the shared
-  driver command topic.
-
-For a first setup, run from the repository root, then edit the copied files:
+For a first setup, run from the repository root, then edit the copied file:
 
 ```bash
-cp rover/subsystems/control/arm/real/config/arm_hardware.example.yaml rover/subsystems/control/arm/real/config/arm_hardware.yaml
-cp rover/rover_core/config/arm_manual.example.yaml rover/subsystems/control/arm/real/config/arm_manual.yaml
-cp rover/subsystems/control/arm/real/chasmata_arm_real_driver/config/arm_driver.yaml rover/subsystems/control/arm/real/config/arm_driver.yaml
-cp rover/subsystems/control/arm/real/chasmata_arm_real_driver/urdf/robot_arm.urdf rover/subsystems/control/arm/real/config/robot_arm.urdf
-cp rover/subsystems/control/arm/real/chasmata_arm_real_driver/config/arm_controllers.yaml rover/subsystems/control/arm/real/config/arm_controllers.yaml
+cp rover/subsystems/control/arm/real/config/arm_config.example.yaml rover/subsystems/control/arm/real/config/arm_config.yaml
 ```
+
+If upgrading an existing setup, transfer the commissioned CAN interface,
+controller settings, and outward-speed margin into `arm_config.yaml`. Set
+`arm_manual_speed_rad_s` using the current parameter name and radians-per-second
+units; the old local `arm_manual_speed_rpm` setting was not consumed by Rover
+Core. `arm_real_controller` settings are not used because Rover Core hosts the
+trajectory action server and the real driver launch only starts the joint-state
+broadcaster.
 
 Connect the real E-stop authority that continuously publishes `/estop`, and
 bring up the CAN interface using the verified bitrate before starting the

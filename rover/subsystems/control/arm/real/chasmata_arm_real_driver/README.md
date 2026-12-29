@@ -19,7 +19,7 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 - Initial startup requires 500 ms of healthy encoder and motor feedback, a live clear E-stop and stationary joints. A stop asserted before the first clear heartbeat blocks startup without requiring rearm.
 - Rover Core owns arm modes, orientation lock, joystick routing and trajectory validation/interpolation for both mock and real drivers.
 - `/arm/driver/joint_commands` is the driver's only motion command topic. It carries joint positions in radians and velocities in radians per second. The real driver validates each command against current feedback, motor safety and configured joint limits before execution.
-- The `speed_limit_margin_rad` setting in `config/arm_driver.yaml` sets the outward-speed guard near joint limits for all joints. It defaults to `0.02` rad and must be finite and non-negative; validate the value during commissioning. Pass a commissioned copy with `driver_config:=/path/to/arm_driver.yaml`.
+- The `speed_limit_margin_rad` setting in `config/arm_config.yaml` sets the outward-speed guard near joint limits for all joints. It defaults to `0.02` rad and must be finite and non-negative; validate the value during commissioning. Pass a commissioned driver config with `config:=/path/to/arm_config.yaml`. Production uses the combined deployment file at `/etc/rover/arm/arm_config.yaml`, which also contains Rover Core and CAN settings.
 - Velocity commands expire after 250 ms and position commands after 500 ms. Missing feedback, motor faults, CAN errors, E-stop and overspeed stop motion. The driver reports health and measured joint feedback through the shared telemetry topics.
 - Rover Core forwards `/arm/rearm` to this driver's internal `/arm/driver/rearm` service. Rearm requires an enabled commissioning profile, a clear live E-stop, 500 ms of healthy feedback and stationary joints.
 - Missing feedback, reported motor faults, CAN errors and overspeed stop commands. Fresh healthy feedback permits a new command. Wrapped-encoder turn tracking retains the previous reference and assumes the closest equivalent turn after a gap; physically verify it because the arm may have moved during that gap.
@@ -145,7 +145,7 @@ cp "$(ros2 pkg prefix --share chasmata_arm_real_driver)/urdf/single_joint_bench.
 cp "$(ros2 pkg prefix --share chasmata_arm_real_driver)/config/single_joint_bench_controllers.yaml" /tmp/arm-bench/controllers.yaml
 ```
 
-Secure the motor/mechanism and provide an independent stop. Confirm its firmware, current limit and loss-of-CAN response. Inspect the measured encoder position before choosing a small permitted movement window around that position. Update **both** the joint `<limit lower/upper>` and command-interface `min/max` in the URDF. Do not home the motor to force it into the example window. Keep the test window narrower than one revolution to avoid an ambiguous turn reference.
+Secure the motor/mechanism and provide an independent stop. Confirm its firmware, current limit and loss-of-CAN response. Inspect the measured encoder position and ask the arm team for a reviewed URDF with a small permitted movement window around that position. Do not home the motor to force it into the example window. Keep the test window narrower than one revolution to avoid an ambiguous turn reference.
 
 The driver launch starts the joint-state broadcaster. Rover Core owns the public
 trajectory action and streams its resulting setpoints to the shared command topic.
@@ -209,7 +209,7 @@ In another sourced terminal:
 ```bash
 ros2 launch chasmata_arm_real_driver arm_control.launch.py \
   urdf:=/tmp/arm-bench/bench.urdf \
-  controllers:=/tmp/arm-bench/controllers.yaml
+  config:=/tmp/arm-bench/controllers.yaml
 ```
 
 This starts the robot-state publisher, controller manager and joint-state broadcaster. Rover Core hosts the trajectory action and streams setpoints to this driver. Transport and the E-stop authority run separately. Inspect:

@@ -1,4 +1,4 @@
-chasmata_arm_mock_driver:
+rover_arm_mock_driver:
   ros__parameters:
     state_period_ms: 100
     rover_telemetry_period_ms: 1000
