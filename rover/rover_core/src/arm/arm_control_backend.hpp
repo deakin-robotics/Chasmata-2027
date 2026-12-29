@@ -40,6 +40,10 @@ private:
   void execute_trajectory(const std::shared_ptr<GoalHandleTrajectory> & goal_handle);
   void publish_joint_command(const std::map<std::string, double> & positions,
     const std::map<std::string, double> & velocities = {});
+  void publish_joint_command_locked(const std::map<std::string, double> & positions,
+    const std::map<std::string, double> & velocities);
+  bool publish_trajectory_command(const std::map<std::string, double> & positions, uint64_t generation);
+  void stop_trajectory_commands_locked();
   void publish_orientation_lock_state();
   std::mutex joints_mutex_;
   std::map<std::string, double> positions_;
@@ -54,6 +58,11 @@ private:
   std::chrono::steady_clock::time_point status_time_{};
   std::mutex command_mutex_;
   std::map<std::string, double> position_commands_, velocity_commands_;
+  bool position_mode_{false};
+  bool trajectory_reserved_{false};
+  bool trajectory_cancel_requested_{false};
+  uint64_t mode_generation_{0};
+  uint64_t trajectory_generation_{0};
   std::chrono::steady_clock::time_point last_joy_time_{};
   std::mutex trajectory_mutex_;
   struct TrajectoryWorker { std::thread thread; std::shared_ptr<std::atomic<bool>> finished; };

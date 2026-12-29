@@ -346,6 +346,8 @@ TEST_F(RoverIntegrationTest, AppliesManualAndUnlockedPositionJoystickMappings)
 // Trajectories provide feedback, complete or cancel, and reject partial goals when orientation is locked.
 TEST_F(RoverIntegrationTest, ValidatesExecutesAndCancelsTrajectories)
 {
+  request_arm_mode("POSITION");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.confirmed == "POSITION"; }, 2s));
   auto make_goal = [](double seconds, double target) {
     Trajectory::Goal goal;
     goal.trajectory.joint_names = {"base_joint", "shoulder_joint", "elbow_joint"};
@@ -408,9 +410,11 @@ TEST_F(RoverIntegrationTest, ValidatesExecutesAndCancelsTrajectories)
   EXPECT_EQ(invalid_result.get().code, rclcpp_action::ResultCode::ABORTED);
 }
 
-// Destroying the node stops active and queued trajectory workers promptly.
+// Destroying the node stops its active trajectory worker promptly.
 TEST_F(RoverIntegrationTest, StopsTrajectoryWorkersWhenNodeIsDestroyed)
 {
+  request_arm_mode("POSITION");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.confirmed == "POSITION"; }, 2s));
   Trajectory::Goal goal;
   goal.trajectory.joint_names = {"base_joint"};
   trajectory_msgs::msg::JointTrajectoryPoint point;
@@ -422,7 +426,7 @@ TEST_F(RoverIntegrationTest, StopsTrajectoryWorkersWhenNodeIsDestroyed)
   ASSERT_NE(first.get(), nullptr);
   auto second = trajectory_client_->async_send_goal(goal);
   ASSERT_TRUE(wait_for([&second] { return second.wait_for(0s) == std::future_status::ready; }, 2s));
-  ASSERT_NE(second.get(), nullptr);
+  EXPECT_EQ(second.get(), nullptr);
   ASSERT_TRUE(wait_for([this] { return joint(latest_joints(), "base_joint") > 0.0; }, 2s));
   executor_.remove_node(rover_);
   const auto start = std::chrono::steady_clock::now();

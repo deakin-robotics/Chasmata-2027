@@ -966,6 +966,7 @@ contract:
     error_string: {type: string}
 behavior:
   goal:
+    admission: confirmed_position_mode_and_no_active_trajectory
     joint_names:
       unique: true
       unlocked: nonempty_subset_of_J1_to_J3_or_all_J1_to_J6
@@ -989,12 +990,14 @@ behavior:
   result:
     success: driver_reported_positions_within_goal_tolerance_before_goal_time_expires
     driver_inhibited_or_unhealthy: abort_active_trajectory
+    mode_change: stop_trajectory_commands_and_abort
+    recoverable_idle_stop: send_measured_position_hold_when_driver_controller_ready
   default_tolerances:
     path_position_rad: 0.15
     goal_position_rad: 0.02
     stopped_velocity_rad_s: 0.05
     goal_time_s: 3.0
-  cancel_response: ACCEPT
+  cancel_response: stop_trajectory_commands_then_accept
 purpose: Timed J1-J3 partial trajectory in UNLOCKED mode or complete J1-J6 trajectory in LOCKED mode.
 ```
 

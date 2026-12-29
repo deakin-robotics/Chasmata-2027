@@ -35,12 +35,20 @@ bool has_duplicate_names(const T & entries)
 rclcpp_action::GoalResponse ArmControlBackend::handle_goal(
   const rclcpp_action::GoalUUID &, std::shared_ptr<const FollowJointTrajectory::Goal> goal)
 {
-  return goal->trajectory.joint_names.empty() || goal->trajectory.points.empty() ?
-    rclcpp_action::GoalResponse::REJECT : rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+  std::lock_guard<std::mutex> lock(command_mutex_);
+  if (!position_mode_ || trajectory_reserved_ || goal->trajectory.joint_names.empty() || goal->trajectory.points.empty())
+    return rclcpp_action::GoalResponse::REJECT;
+  trajectory_reserved_ = true;
+  trajectory_cancel_requested_ = false;
+  trajectory_generation_ = mode_generation_;
+  return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
 }
 
 rclcpp_action::CancelResponse ArmControlBackend::handle_cancel(const std::shared_ptr<GoalHandleTrajectory>)
 {
+  std::lock_guard<std::mutex> lock(command_mutex_);
+  trajectory_cancel_requested_ = true;
+  stop_trajectory_commands_locked();
   return rclcpp_action::CancelResponse::ACCEPT;
 }
 
@@ -63,6 +71,11 @@ void ArmControlBackend::handle_accepted(const std::shared_ptr<GoalHandleTrajecto
         RCLCPP_ERROR(node_.get_logger(), "Trajectory execution failed: %s", error.what());
         abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL, error.what());
       }
+    }
+    {
+      std::lock_guard<std::mutex> lock(command_mutex_);
+      if (trajectory_generation_ == mode_generation_) stop_trajectory_commands_locked();
+      trajectory_reserved_ = false;
     }
     finished->store(true);
   }), finished});
@@ -90,6 +103,27 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
 {
   std::lock_guard<std::mutex> execution_lock(trajectory_mutex_);
   if (stopping_ || !rclcpp::ok(node_.get_node_base_interface()->get_context())) return;
+  const auto generation = trajectory_generation_;
+  const auto interrupted = [&]() {
+    bool canceled, invalid_mode;
+    {
+      std::lock_guard<std::mutex> lock(command_mutex_);
+      canceled = trajectory_cancel_requested_;
+      invalid_mode = !position_mode_ || generation != mode_generation_;
+    }
+    if (canceled) {
+      while (!goal_handle->is_canceling() && rclcpp::ok(node_.get_node_base_interface()->get_context()) && !stopping_)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      if (goal_handle->is_canceling()) goal_handle->canceled(std::make_shared<FollowJointTrajectory::Result>());
+      return true;
+    }
+    if (invalid_mode) {
+      abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL, "Arm Position mode changed.");
+      return true;
+    }
+    return false;
+  };
+  if (interrupted()) return;
   const auto goal = goal_handle->get_goal();
   const auto & trajectory = goal->trajectory;
   const auto & names = trajectory.joint_names;
@@ -150,7 +184,7 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
   if (goal_time == 0.0) goal_time = 3.0;
 
   const auto initial_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
-  auto check_driver = [this](std::string & reason) {
+  auto check_driver = [this](std::string & reason, bool allow_idle_stop = false) {
     const auto now = std::chrono::steady_clock::now();
     {
       std::lock_guard<std::mutex> lock(status_mutex_);
@@ -159,7 +193,7 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
         reason = "Arm driver status became stale.";
         return false;
       }
-      if (control_status_.motion_inhibited || !control_status_.hardware_active ||
+      if ((control_status_.motion_inhibited && !(allow_idle_stop && control_status_.controller_ready)) || !control_status_.hardware_active ||
         !control_status_.estop_clear || !control_status_.motor_status_safe || !control_status_.feedback_fresh)
       {
         reason = control_status_.reason.empty() ? "Arm driver reports motion inhibited or unsafe feedback." : control_status_.reason;
@@ -178,17 +212,13 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
     std::lock_guard<std::mutex> lock(status_mutex_);
     return status_time_ != std::chrono::steady_clock::time_point{} &&
       (std::chrono::steady_clock::now() - status_time_ > std::chrono::milliseconds(500) ||
-      control_status_.motion_inhibited || !control_status_.hardware_active ||
+      (control_status_.motion_inhibited && !control_status_.controller_ready) || !control_status_.hardware_active ||
       !control_status_.estop_clear || !control_status_.motor_status_safe || !control_status_.feedback_fresh);
   };
 
   std::string driver_error;
-  while (!check_driver(driver_error)) {
-    if (goal_handle->is_canceling()) {
-      auto result = std::make_shared<FollowJointTrajectory::Result>();
-      goal_handle->canceled(result);
-      return;
-    }
+  while (!check_driver(driver_error, true)) {
+    if (interrupted()) return;
     if (driver_status_failed() || std::chrono::steady_clock::now() >= initial_deadline) {
       abort(goal_handle, FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED,
         driver_error.empty() ? "No fresh arm driver status and joint feedback arrived." : driver_error);
@@ -204,6 +234,26 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
     previous_positions = positions_;
     checked_revision = joint_state_revision_;
   }
+  bool idle_stopped;
+  {
+    std::lock_guard<std::mutex> lock(status_mutex_);
+    idle_stopped = control_status_.motion_inhibited;
+  }
+  if (idle_stopped) {
+    std::map<std::string, double> hold;
+    for (const auto & name : names) hold[name] = previous_positions.at(name);
+    if (!publish_trajectory_command(hold, generation)) { interrupted(); return; }
+    const auto recovery_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (!check_driver(driver_error)) {
+      if (interrupted()) return;
+      if (std::chrono::steady_clock::now() >= recovery_deadline || driver_status_failed()) {
+        abort(goal_handle, FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED,
+          "Arm driver did not recover from idle stop.");
+        return;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  }
   const auto started = std::chrono::steady_clock::now();
   std::vector<double> previous;
   for (const auto & name : names) previous.push_back(previous_positions.at(name));
@@ -216,13 +266,7 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
     const auto segment = target_time - previous_point;
     while (true) {
       if (stopping_ || !rclcpp::ok(node_.get_node_base_interface()->get_context())) return;
-      if (goal_handle->is_canceling()) {
-        auto result = std::make_shared<FollowJointTrajectory::Result>();
-        result->error_code = FollowJointTrajectory::Result::INVALID_GOAL;
-        result->error_string = "The trajectory was cancelled during execution.";
-        goal_handle->canceled(result);
-        return;
-      }
+      if (interrupted()) return;
       std::string reason;
       if (!check_driver(reason)) {
         abort(goal_handle, FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED,
@@ -240,7 +284,7 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
         for (size_t index = 0; index < names.size(); ++index) {
           desired_positions[names[index]] = previous[index] + (point.positions[index] - previous[index]) * fraction;
         }
-        publish_joint_command(desired_positions);
+        if (!publish_trajectory_command(desired_positions, generation)) { interrupted(); return; }
         if (&point == &trajectory.points.back() && sample_time >= target_time) {
           final_command_time = std::chrono::steady_clock::now();
         }
@@ -319,13 +363,7 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
     std::chrono::duration<double>(previous_time + goal_time));
   while (std::chrono::steady_clock::now() <= goal_deadline) {
     if (stopping_ || !rclcpp::ok(node_.get_node_base_interface()->get_context())) return;
-    if (goal_handle->is_canceling()) {
-      auto result = std::make_shared<FollowJointTrajectory::Result>();
-      result->error_code = FollowJointTrajectory::Result::INVALID_GOAL;
-      result->error_string = "The trajectory was cancelled during final goal verification.";
-      goal_handle->canceled(result);
-      return;
-    }
+    if (interrupted()) return;
     std::string reason;
     if (!check_driver(reason)) {
       abort(goal_handle, FollowJointTrajectory::Result::GOAL_TOLERANCE_VIOLATED,

@@ -48,9 +48,15 @@ std::optional<bool> ArmControlBackend::take_mode_result()
 {
   if (!due_ || std::chrono::steady_clock::now() < *due_) return std::nullopt;
   due_.reset();
+  if (arm_mode_ == requested_mode_) return true;
   arm_mode_ = requested_mode_;
-  publish_joint_command({}, {{"base_joint", 0.0}, {"shoulder_joint", 0.0}, {"elbow_joint", 0.0},
-    {"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
+  {
+    std::lock_guard<std::mutex> lock(command_mutex_);
+    position_mode_ = arm_mode_ == "POSITION";
+    ++mode_generation_;
+    publish_joint_command_locked({}, {{"base_joint", 0.0}, {"shoulder_joint", 0.0}, {"elbow_joint", 0.0},
+      {"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
+  }
   return true;
 }
 void ArmControlBackend::publish_orientation_lock_state()
@@ -93,6 +99,11 @@ void ArmControlBackend::publish_joint_command(const std::map<std::string, double
   const std::map<std::string, double> & velocities)
 {
   std::lock_guard<std::mutex> lock(command_mutex_);
+  publish_joint_command_locked(positions, velocities);
+}
+void ArmControlBackend::publish_joint_command_locked(const std::map<std::string, double> & positions,
+  const std::map<std::string, double> & velocities)
+{
   for (const auto & [name, position] : positions) {
     position_commands_[name] = position;
     velocity_commands_.erase(name);
@@ -117,5 +128,18 @@ void ArmControlBackend::publish_joint_command(const std::map<std::string, double
     message.velocities.push_back(velocity);
   }
   joint_command_publisher_->publish(message);
+}
+bool ArmControlBackend::publish_trajectory_command(const std::map<std::string, double> & positions, uint64_t generation)
+{
+  std::lock_guard<std::mutex> lock(command_mutex_);
+  if (!position_mode_ || generation != mode_generation_ || trajectory_cancel_requested_) return false;
+  publish_joint_command_locked(positions, {});
+  return true;
+}
+void ArmControlBackend::stop_trajectory_commands_locked()
+{
+  std::map<std::string, double> stopped;
+  for (const auto & [name, position] : position_commands_) stopped[name] = 0.0;
+  if (!stopped.empty()) publish_joint_command_locked({}, stopped);
 }
 }  // namespace rover

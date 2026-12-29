@@ -395,6 +395,94 @@ TEST_F(ArmBackendSelection, MockLockedPositionIgnoresJoyAfterStoppingWrist)
   executor.remove_node(node);
 }
 
+TEST_F(ArmBackendSelection, MockDriverGatesModesAndStopsCanceledTrajectories)
+{
+  using Trajectory = control_msgs::action::FollowJointTrajectory;
+  using Command = shared_arm_interfaces::msg::ArmJointCommand;
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({rclcpp::Parameter("arm_backend", "mock"), rclcpp::Parameter("mode_ack_delay_ms", 0.0)});
+  auto node = rover::make_rover_node(options);
+  auto driver = std::make_shared<chasmata_arm_mock_driver::ArmMockDriver>();
+  auto client = std::make_shared<rclcpp::Node>("mock_trajectory_lifecycle_test");
+  auto mode = client->create_publisher<std_msgs::msg::String>("/fma/arm/request", 10);
+  auto joy = client->create_publisher<sensor_msgs::msg::Joy>("/arm/control/joy", 10);
+  auto lock_pub = client->create_publisher<std_msgs::msg::Bool>("/arm/ik/orientation_lock", 10);
+  shared_telemetry_interfaces::msg::FmaState fma;
+  auto fma_sub = client->create_subscription<shared_telemetry_interfaces::msg::FmaState>(
+    "/fma/state", rclcpp::QoS(1).reliable().transient_local(),
+    [&](const shared_telemetry_interfaces::msg::FmaState & message) { fma = message; });
+  Command latest;
+  auto command_sub = client->create_subscription<Command>("/arm/driver/joint_commands", 10,
+    [&](const Command & message) { latest = message; });
+  auto action = rclcpp_action::create_client<Trajectory>(client, "/arm_controller/follow_joint_trajectory");
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node); executor.add_node(driver); executor.add_node(client);
+  const auto wait = [&](const auto & predicate, std::chrono::milliseconds timeout = 3s) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+      executor.spin_some();
+      if (predicate()) return true;
+      std::this_thread::sleep_for(5ms);
+    }
+    return false;
+  };
+  ASSERT_TRUE(action->wait_for_action_server(2s));
+  ASSERT_TRUE(wait([&] { return mode->get_subscription_count() && command_sub->get_publisher_count(); }));
+  Trajectory::Goal goal;
+  goal.trajectory.joint_names = {"base_joint", "shoulder_joint", "elbow_joint"};
+  trajectory_msgs::msg::JointTrajectoryPoint point;
+  point.positions = {0.2, 0.2, 0.2}; point.time_from_start.sec = 3;
+  goal.trajectory.points.push_back(point);
+  auto rejected = action->async_send_goal(goal);
+  ASSERT_TRUE(wait([&] { return rejected.wait_for(0s) == std::future_status::ready; }));
+  EXPECT_EQ(rejected.get(), nullptr);
+  std_msgs::msg::String request; request.data = "POSITION"; mode->publish(request);
+  ASSERT_TRUE(wait([&] { return fma.arm.confirmed == "POSITION"; }));
+  auto pending = action->async_send_goal(goal);
+  ASSERT_TRUE(wait([&] { return pending.wait_for(0s) == std::future_status::ready; }));
+  auto handle = pending.get(); ASSERT_NE(handle, nullptr);
+  ASSERT_TRUE(wait([&] { return !latest.position_joint_names.empty(); }));
+  auto cancel = action->async_cancel_goal(handle);
+  auto result = action->async_get_result(handle);
+  ASSERT_TRUE(wait([&] { return cancel.wait_for(0s) == std::future_status::ready && result.wait_for(0s) == std::future_status::ready; }));
+  EXPECT_EQ(result.get().code, rclcpp_action::ResultCode::CANCELED);
+  sensor_msgs::msg::Joy input; input.axes.assign(10, 0.0F); input.buttons.assign(5, 0); input.axes[6] = 0.5F;
+  for (int i = 0; i < 10; ++i) { joy->publish(input); executor.spin_some(); std::this_thread::sleep_for(15ms); }
+  EXPECT_TRUE(latest.position_joint_names.empty());
+  auto running = action->async_send_goal(goal);
+  ASSERT_TRUE(wait([&] { return running.wait_for(0s) == std::future_status::ready; }));
+  auto running_handle = running.get(); ASSERT_NE(running_handle, nullptr);
+  ASSERT_TRUE(wait([&] { return !latest.position_joint_names.empty(); }));
+  auto interrupted = action->async_get_result(running_handle);
+  request.data = "MANUAL"; mode->publish(request);
+  ASSERT_TRUE(wait([&] { return fma.arm.confirmed == "MANUAL" && interrupted.wait_for(0s) == std::future_status::ready; }));
+  EXPECT_EQ(interrupted.get().code, rclcpp_action::ResultCode::ABORTED);
+  EXPECT_TRUE(latest.position_joint_names.empty());
+  auto manual_goal = action->async_send_goal(goal);
+  ASSERT_TRUE(wait([&] { return manual_goal.wait_for(0s) == std::future_status::ready; }));
+  EXPECT_EQ(manual_goal.get(), nullptr);
+  input.axes[6] = 0.0F; joy->publish(input);
+  request.data = "POSITION"; mode->publish(request);
+  ASSERT_TRUE(wait([&] { return fma.arm.confirmed == "POSITION"; }));
+  std_msgs::msg::Bool locked; locked.data = true; lock_pub->publish(locked);
+  const auto settle = std::chrono::steady_clock::now() + 250ms;
+  while (std::chrono::steady_clock::now() < settle) { executor.spin_some(); std::this_thread::sleep_for(5ms); }
+  goal.trajectory.joint_names = {"base_joint", "shoulder_joint", "elbow_joint", "yaw_joint", "pitch_joint", "roll_joint"};
+  goal.trajectory.points[0].positions.assign(6, 0.0);
+  goal.trajectory.points[0].time_from_start.sec = 1;
+  for (int i = 0; i < 2; ++i) {
+    auto sent = action->async_send_goal(goal);
+    ASSERT_TRUE(wait([&] { return sent.wait_for(0s) == std::future_status::ready; }));
+    auto locked_handle = sent.get(); ASSERT_NE(locked_handle, nullptr);
+    auto locked_result = action->async_get_result(locked_handle);
+    ASSERT_TRUE(wait([&] { return locked_result.wait_for(0s) == std::future_status::ready; }, 6s));
+    EXPECT_EQ(locked_result.get().code, rclcpp_action::ResultCode::SUCCEEDED);
+    const auto idle = std::chrono::steady_clock::now() + 700ms;
+    while (std::chrono::steady_clock::now() < idle) { executor.spin_some(); std::this_thread::sleep_for(5ms); }
+  }
+  executor.remove_node(client); executor.remove_node(driver); executor.remove_node(node);
+}
+
 TEST_F(ArmBackendSelection, InvalidSelectionFails)
 {
   rclcpp::NodeOptions options;
