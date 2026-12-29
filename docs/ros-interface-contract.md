@@ -992,6 +992,7 @@ behavior:
     driver_inhibited_or_unhealthy: abort_active_trajectory
     mode_change: stop_trajectory_commands_and_abort
     recoverable_idle_stop: send_measured_position_hold_when_driver_controller_ready
+    settling: refresh_final_position_until_goal_reached_or_goal_time_expires
   default_tolerances:
     path_position_rad: 0.15
     goal_position_rad: 0.02

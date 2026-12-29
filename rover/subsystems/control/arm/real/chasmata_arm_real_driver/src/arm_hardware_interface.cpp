@@ -17,6 +17,7 @@ constexpr double PI = 3.14159265358979323846;
 constexpr double DEGREES_TO_RADIANS = PI / 180.0;
 constexpr double RPM_TO_RADIANS_PER_SECOND = TWO_PI / 60.0;
 constexpr auto POSITION_TIMEOUT = std::chrono::milliseconds(500);
+constexpr double SPEED_LIMIT_MARGIN_RADIANS = 0.02;
 constexpr auto SPEED_TIMEOUT = std::chrono::milliseconds(250);
 constexpr auto ESTOP_TIMEOUT = std::chrono::milliseconds(500);
 constexpr auto RECOVERY_DWELL = std::chrono::milliseconds(500);
@@ -707,8 +708,14 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
         (!joint.has_position_feedback && joint.direct_mode != DirectDrive::SPEED)) {
       cmd_msg = motor_driver_->speed_control(joint.can_id, 0.0f);
     } else if (joint.direct_mode == DirectDrive::SPEED) {
+      double speed = joint.direct_value;
+      if (joint.has_position_feedback &&
+          ((speed > 0.0 && joint.position >= joint.position_max - SPEED_LIMIT_MARGIN_RADIANS) ||
+           (speed < 0.0 && joint.position <= joint.position_min + SPEED_LIMIT_MARGIN_RADIANS))) {
+        speed = 0.0;
+      }
       cmd_msg = motor_driver_->speed_control(joint.can_id,
-          static_cast<float>(joint.direct_value * joint.turns_per_joint_turn));
+          static_cast<float>(speed * joint.turns_per_joint_turn));
     } else {
       double target = joint.position_command;
       if (joint.direct_mode == DirectDrive::POSITION) target = joint.direct_value * DEGREES_TO_RADIANS;

@@ -370,6 +370,14 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
         reason.empty() ? "Arm driver status or feedback is unavailable at trajectory completion." : reason);
       return;
     }
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= next_command_time) {
+      std::map<std::string, double> final_positions;
+      for (size_t index = 0; index < names.size(); ++index)
+        final_positions[names[index]] = trajectory.points.back().positions[index];
+      if (!publish_trajectory_command(final_positions, generation)) { interrupted(); return; }
+      next_command_time = now + command_period;
+    }
     bool goal_reached = true;
     {
       std::lock_guard<std::mutex> lock(joints_mutex_);

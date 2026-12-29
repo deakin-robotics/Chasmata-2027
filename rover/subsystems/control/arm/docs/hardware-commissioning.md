@@ -50,6 +50,7 @@ The joint assignments and folded angles persist in the profile. The captured mul
 | Invalid 14-bit encoder payload | Discard the frame | Stop commands if valid feedback times out |
 | Unresolved encoder position | Stop current commands when a position becomes invalid | Direct speed remains available with fresh feedback. Position control requires a resolved angle |
 | Measured speed > 1.5 × URDF velocity + 0.1 rad/s | Stop commands | Wait for fresh feedback showing all joints within their URDF velocity limits, then send a new command |
+| Speed command points outward within 0.02 rad of a joint limit | Send zero speed for that joint when its position is resolved | Command motion away from the limit |
 | E-stop asserted before the first clear heartbeat | Block motion | Clear via live authority and send a fresh command once the startup checks pass |
 | E-stop asserted after the first clear heartbeat, or clear heartbeat expires after 500 ms | Latch inhibit | Clear via live authority, then explicit rearm |
 | Direct position refresh exceeds 500 ms or speed refresh exceeds 250 ms | Clear direct commands and request zero speed | Start a fresh command stream |

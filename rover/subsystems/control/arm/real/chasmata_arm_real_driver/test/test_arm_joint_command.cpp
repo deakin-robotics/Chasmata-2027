@@ -27,6 +27,7 @@ protected:
   std::vector<can_msgs::msg::Frame> frames;
   hardware_interface::HardwareComponentInterfaceParams params;
   bool stop{false};
+  uint16_t encoder_count{0x0518};
 
   void SetUp() override {
     hardware.node = std::make_shared<rclcpp::Node>("arm_command_test");
@@ -36,14 +37,14 @@ protected:
     params.hardware_info.hardware_parameters = {{"can_interface", "can0"}, {"motion_enabled", "true"}};
     params.hardware_info.original_xml =
       R"(<robot name="arm"><link name="a"/><link name="b"/><link name="c"/>
-      <joint name="joint_1" type="revolute"><parent link="a"/><child link="b"/><limit lower="-3.23" upper="3.23" effort="1" velocity="1"/></joint>
-      <joint name="joint_2" type="revolute"><parent link="b"/><child link="c"/><limit lower="-3.23" upper="3.23" effort="1" velocity="1"/></joint></robot>)";
+      <joint name="joint_1" type="revolute"><parent link="a"/><child link="b"/><limit lower="-1.0" upper="1.0" effort="1" velocity="1"/></joint>
+      <joint name="joint_2" type="revolute"><parent link="b"/><child link="c"/><limit lower="-1.0" upper="1.0" effort="1" velocity="1"/></joint></robot>)";
     for (unsigned id = 1; id <= 2; ++id) {
       hardware_interface::ComponentInfo joint;
       joint.name = "joint_" + std::to_string(id);
       params.hardware_info.joints.push_back(joint);
       params.hardware_info.hardware_parameters[joint.name + "_can_id"] = std::to_string(id);
-      params.hardware_info.hardware_parameters[joint.name + "_folded_reference_rad"] = "3.141592653589793";
+      params.hardware_info.hardware_parameters[joint.name + "_folded_reference_rad"] = "0.0";
     }
     ASSERT_EQ(hardware.on_init(params), hardware_interface::CallbackReturn::SUCCESS);
     feedback = hardware.node->create_publisher<can_msgs::msg::Frame>("/socketcan_bridge/rx", 100);
@@ -62,7 +63,8 @@ protected:
       for (unsigned id = 1; id <= 2; ++id) {
         can_msgs::msg::Frame frame;
         frame.id = id; frame.dlc = 8;
-        frame.data = {0xA4, 0, 0, 0, 0, 0, 0x18, 0x05};
+        const uint16_t count = id == 1 ? encoder_count : 0x0518;
+        frame.data = {0xA4, 0, 0, 0, 0, 0, static_cast<uint8_t>(count & 0xff), static_cast<uint8_t>(count >> 8)};
         feedback->publish(frame);
         frame.data = {0xAE, 0x60, 0x09, 0, 0, 0, 0, 0};
         feedback->publish(frame);
@@ -131,6 +133,22 @@ TEST_F(ArmCommandTest, VelocityCommandExpiresToZero) {
   ASSERT_NE(speed_value(latest(1, 0xC1)), 0);
   run(300ms);
   EXPECT_EQ(speed_value(latest(1, 0xC1)), 0);
+}
+
+TEST_F(ArmCommandTest, BlocksOutwardSpeedNearBothLimitsButAllowsInwardSpeed) {
+  encoder_count = static_cast<uint16_t>(0.99 * 16384.0 / (2.0 * M_PI));
+  run(80ms);
+  publish_velocity("joint_1", 0.2); run(60ms);
+  EXPECT_EQ(speed_value(latest(1, 0xC1)), 0);
+  publish_velocity("joint_1", -0.2); run(60ms);
+  EXPECT_LT(speed_value(latest(1, 0xC1)), 0);
+
+  encoder_count = static_cast<uint16_t>((2.0 * M_PI - 0.99) * 16384.0 / (2.0 * M_PI));
+  run(80ms);
+  publish_velocity("joint_1", -0.2); run(60ms);
+  EXPECT_EQ(speed_value(latest(1, 0xC1)), 0);
+  publish_velocity("joint_1", 0.2); run(60ms);
+  EXPECT_GT(speed_value(latest(1, 0xC1)), 0);
 }
 
 TEST_F(ArmCommandTest, RejectsMalformedCommandWithoutApplyingItsValidSubset) {

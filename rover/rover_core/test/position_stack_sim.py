@@ -37,6 +37,7 @@ class SimulatedArm(Node):
         self.joy_axis = 0.0
         self.joy_wrist = 0.0
         self.estop_asserted = False
+        self.freeze_base_until = 0.0
         self.observed_motion = False
         self.observed_wrist_during_trajectory = False
         self.unexpected_locked_wrist_motion = False
@@ -84,7 +85,8 @@ class SimulatedArm(Node):
             return
         joint = frame.id
         if frame.data[0] == 0xC2:
-            self.counts[joint] = max(0, min(260, int.from_bytes(bytes(frame.data[1:5]), 'little', signed=True)))
+            if joint != 1 or time.monotonic() >= self.freeze_base_until:
+                self.counts[joint] = max(0, min(260, int.from_bytes(bytes(frame.data[1:5]), 'little', signed=True)))
             self.speeds[joint] = 0
         elif frame.data[0] == 0xC1:
             self.speeds[joint] = int.from_bytes(bytes(frame.data[1:5]), 'little', signed=True)
@@ -245,6 +247,44 @@ def main():
                 if full and number == 1:
                     assert not node.unexpected_locked_wrist_motion, 'direct wrist motion in locked Position'
                     node.joy_wrist = 0.0
+                    # Delay the simulated joint's response until after the final point has
+                    # been commanded for longer than the real driver's 500 ms watchdog.
+                    settle_goal = FollowJointTrajectory.Goal()
+                    settle_goal.trajectory.joint_names = names
+                    starts = [node.counts[i + 1] * (2 * math.pi / 16384.0) for i in range(6)]
+                    end_point = JointTrajectoryPoint(); end_point.positions = starts.copy()
+                    end_point.positions[0] = min(starts[0] + 0.03, 0.09)
+                    end_point.time_from_start.nanosec = 200000000
+                    settle_goal.trajectory.points = [end_point]
+                    node.freeze_base_until = time.monotonic() + 1.2
+                    settle_start = time.monotonic()
+                    settle_pending = node.action.send_goal_async(settle_goal)
+                    node.wait(settle_pending.done, 5, 'slow settling goal response')
+                    settle_handle = settle_pending.result(); assert settle_handle.accepted
+                    settle_result = settle_handle.get_result_async()
+                    node.wait(settle_result.done, 8, 'slow settling trajectory result')
+                    assert time.monotonic() - settle_start > 0.8, 'simulated settling did not exceed watchdog'
+                    assert settle_result.result().status == 4, f'slow settling failed: {settle_result.result()}'
+                    starts = [node.counts[i + 1] * (2 * math.pi / 16384.0) for i in range(6)]
+                    end_point.positions = starts.copy()
+                    end_point.positions[0] = min(starts[0] + 0.03, 0.095)
+                    node.freeze_base_until = time.monotonic() + 2.0
+                    pending_settle_cancel = node.action.send_goal_async(settle_goal)
+                    node.wait(pending_settle_cancel.done, 5, 'settling cancellation goal response')
+                    settle_cancel_handle = pending_settle_cancel.result(); assert settle_cancel_handle.accepted
+                    end = time.monotonic() + 0.5
+                    while time.monotonic() < end:
+                        rclpy.spin_once(node, timeout_sec=0.02)
+                    settle_cancel = settle_cancel_handle.cancel_goal_async()
+                    settle_cancel_result = settle_cancel_handle.get_result_async()
+                    node.wait(lambda: settle_cancel.done() and settle_cancel_result.done(), 5, 'settling cancellation')
+                    assert settle_cancel_result.result().status == 5, 'settling trajectory did not cancel'
+                    node.wait(lambda: node.latest_command is not None and not node.latest_command.position_joint_names,
+                              3, 'settling cancellation cleared commands')
+                    end = time.monotonic() + 0.7
+                    while time.monotonic() < end:
+                        rclpy.spin_once(node, timeout_sec=0.02)
+                        assert not node.latest_command.position_joint_names, 'final target republished after cancellation'
                     node.wait(lambda: node.status is not None and node.status.motion_inhibited and node.status.controller_ready,
                               4, 'locked idle watchdog stop')
                     next_goal = node.action.send_goal_async(goal)
