@@ -70,9 +70,9 @@ jobs:
       - name: Verify camera recovery after gateway restart
         run: bash .github/scripts/test-mock-camera-recovery.sh
 
-  # Run the four arm and drivetrain driver suites independently of Rover Core.
-  test-subsystem-drivers:
-    name: Test Arm and Drivetrain Drivers
+  # Run the real and mock arm suites independently of Rover Core.
+  test-arm-drivers:
+    name: Test Arm Drivers
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -80,36 +80,80 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Build driver test image
-        run: docker build -f .github/docker/rover-driver-tests.Dockerfile -t rover-driver-tests-ci .
+        run: docker build -f .github/docker/rover-driver-tests.Dockerfile -t rover-arm-tests-ci .
 
-      - name: Run driver suites
+      - name: Run arm suites
         shell: bash
         run: |
-          docker run --name rover-driver-tests-ci -e ROS_DOMAIN_ID=149 rover-driver-tests-ci 'set +e
+          docker run --name rover-arm-tests-ci -e ROS_DOMAIN_ID=149 --entrypoint /bin/bash rover-arm-tests-ci -lc 'set +e
           source /opt/ros/jazzy/setup.bash
           source /workspace/install/setup.bash
           cd /workspace
-          colcon test --executor sequential --packages-select chasmata_arm_real_driver chasmata_arm_mock_driver chasmata_drivetrain_real_driver chasmata_drivetrain_mock_driver --event-handlers console_direct+
+          colcon test --executor sequential --packages-select chasmata_arm_real_driver chasmata_arm_mock_driver --event-handlers console_direct+
           test_status=$?
           colcon test-result --verbose
           result_status=$?
           if [ "$test_status" -ne 0 ] || [ "$result_status" -ne 0 ]; then exit 1; fi'
 
-      - name: Collect driver test results
+      - name: Collect arm test results
         if: always()
         shell: bash
         run: |
-          if docker container inspect rover-driver-tests-ci >/dev/null 2>&1; then
-            for package in chasmata_arm_real_driver chasmata_arm_mock_driver chasmata_drivetrain_real_driver chasmata_drivetrain_mock_driver; do
-              mkdir -p "$RUNNER_TEMP/driver-test-results/$package"
-              docker cp "rover-driver-tests-ci:/workspace/build/$package/test_results/." "$RUNNER_TEMP/driver-test-results/$package/" 2>/dev/null || true
+          if docker container inspect rover-arm-tests-ci >/dev/null 2>&1; then
+            for package in chasmata_arm_real_driver chasmata_arm_mock_driver; do
+              mkdir -p "$RUNNER_TEMP/arm-test-results/$package"
+              docker cp "rover-arm-tests-ci:/workspace/build/$package/test_results/." "$RUNNER_TEMP/arm-test-results/$package/" 2>/dev/null || true
             done
           fi
 
-      - name: Upload driver test results
+      - name: Upload arm test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: arm-drivetrain-driver-test-results
-          path: ${{ runner.temp }}/driver-test-results/**
+          name: arm-driver-test-results
+          path: ${{ runner.temp }}/arm-test-results/**
+          if-no-files-found: ignore
+
+  # Run the real and mock drivetrain suites independently of Rover Core.
+  test-drivetrain-drivers:
+    name: Test Drivetrain Drivers
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build driver test image
+        run: docker build -f .github/docker/rover-driver-tests.Dockerfile -t rover-drivetrain-tests-ci .
+
+      - name: Run drivetrain suites
+        shell: bash
+        run: |
+          docker run --name rover-drivetrain-tests-ci -e ROS_DOMAIN_ID=150 --entrypoint /bin/bash rover-drivetrain-tests-ci -lc 'set +e
+          source /opt/ros/jazzy/setup.bash
+          source /workspace/install/setup.bash
+          cd /workspace
+          colcon test --executor sequential --packages-select chasmata_drivetrain_real_driver chasmata_drivetrain_mock_driver --event-handlers console_direct+
+          test_status=$?
+          colcon test-result --verbose
+          result_status=$?
+          if [ "$test_status" -ne 0 ] || [ "$result_status" -ne 0 ]; then exit 1; fi'
+
+      - name: Collect drivetrain test results
+        if: always()
+        shell: bash
+        run: |
+          if docker container inspect rover-drivetrain-tests-ci >/dev/null 2>&1; then
+            for package in chasmata_drivetrain_real_driver chasmata_drivetrain_mock_driver; do
+              mkdir -p "$RUNNER_TEMP/drivetrain-test-results/$package"
+              docker cp "rover-drivetrain-tests-ci:/workspace/build/$package/test_results/." "$RUNNER_TEMP/drivetrain-test-results/$package/" 2>/dev/null || true
+            done
+          fi
+
+      - name: Upload drivetrain test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: drivetrain-driver-test-results
+          path: ${{ runner.temp }}/drivetrain-test-results/**
           if-no-files-found: ignore
