@@ -48,6 +48,8 @@ In `rover/subsystems/control/arm/real/config`, create these local, untracked fil
   already configured SocketCAN interface.
 - `arm_manual.yaml`: copy `rover/rover_core/config/arm_manual.example.yaml` and
   set the six commissioned Manual speeds in radians per second.
+- `arm_driver.yaml`: copy the arm driver's `config/arm_driver.yaml` and set the
+  commissioned outward-speed margin in radians.
 - `robot_arm.urdf` and `arm_controllers.yaml`: copy the arm driver's URDF and
   joint-state broadcaster YAML, then use the arm team's commissioned values.
   Motion is disabled in the supplied URDF. The real driver does not start a
@@ -59,6 +61,7 @@ For a first setup, run from the repository root, then edit the copied files:
 ```bash
 cp rover/subsystems/control/arm/real/config/arm_hardware.example.yaml rover/subsystems/control/arm/real/config/arm_hardware.yaml
 cp rover/rover_core/config/arm_manual.example.yaml rover/subsystems/control/arm/real/config/arm_manual.yaml
+cp rover/subsystems/control/arm/real/chasmata_arm_real_driver/config/arm_driver.yaml rover/subsystems/control/arm/real/config/arm_driver.yaml
 cp rover/subsystems/control/arm/real/chasmata_arm_real_driver/urdf/robot_arm.urdf rover/subsystems/control/arm/real/config/robot_arm.urdf
 cp rover/subsystems/control/arm/real/chasmata_arm_real_driver/config/arm_controllers.yaml rover/subsystems/control/arm/real/config/arm_controllers.yaml
 ```

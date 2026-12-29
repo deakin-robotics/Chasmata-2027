@@ -9,6 +9,7 @@ endif()
 # Find dependencies
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rcl_interfaces REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
 find_package(hardware_interface REQUIRED)
 find_package(pluginlib REQUIRED)
@@ -56,6 +57,7 @@ ament_target_dependencies(
   hardware_interface
   pluginlib
   rclcpp
+  rcl_interfaces
   rclcpp_lifecycle
   can_msgs
   rover_arm_interfaces

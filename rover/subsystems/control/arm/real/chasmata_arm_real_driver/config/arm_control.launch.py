@@ -13,6 +13,9 @@ def launch_stack(context):
 
     urdf_file = LaunchConfiguration('urdf').perform(context)
     controller_config = LaunchConfiguration('controllers').perform(context)
+    driver_config = LaunchConfiguration('driver_config').perform(context)
+    if not os.path.isfile(driver_config):
+        raise FileNotFoundError(f'Arm driver configuration not found: {driver_config}')
 
     # controller_manager expects the URDF *contents* (string) on the
     # robot_description parameter - not a file path. Passing a path makes it
@@ -44,6 +47,7 @@ def launch_stack(context):
             parameters=[
                 {'robot_description': robot_description},
                 controller_config,
+                driver_config,
             ],
             output='screen',
         ),
@@ -61,6 +65,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('urdf', default_value=os.path.join(share, 'urdf', 'robot_arm.urdf')),
         DeclareLaunchArgument('controllers', default_value=os.path.join(share, 'config', 'arm_controllers.yaml')),
+        DeclareLaunchArgument('driver_config', default_value=os.path.join(share, 'config', 'arm_driver.yaml')),
         DeclareLaunchArgument(
             'bench_test', default_value='false', choices=['true', 'false'],
             description='Publish simulated E-stop clear and heartbeat for an isolated bench test.',

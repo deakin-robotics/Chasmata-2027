@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
 #include <thread>
 #include <shared_arm_interfaces/msg/arm_joint_command.hpp>
 
@@ -28,9 +29,12 @@ protected:
   hardware_interface::HardwareComponentInterfaceParams params;
   bool stop{false};
   uint16_t encoder_count{0x0518};
+  std::string margin_override;
 
   void SetUp() override {
-    hardware.node = std::make_shared<rclcpp::Node>("arm_command_test");
+    rclcpp::NodeOptions options;
+    if (!margin_override.empty()) options.parameter_overrides({rclcpp::Parameter("speed_limit_margin_rad", std::stod(margin_override))});
+    hardware.node = std::make_shared<rclcpp::Node>("arm_command_test", options);
     executor.add_node(hardware.node);
     params.hardware_info.name = "test_arm";
     params.hardware_info.type = "system";
@@ -47,6 +51,7 @@ protected:
       params.hardware_info.hardware_parameters[joint.name + "_folded_reference_rad"] = "0.0";
     }
     ASSERT_EQ(hardware.on_init(params), hardware_interface::CallbackReturn::SUCCESS);
+    ASSERT_EQ(hardware.on_configure(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::SUCCESS);
     feedback = hardware.node->create_publisher<can_msgs::msg::Frame>("/socketcan_bridge/rx", 100);
     commands = hardware.node->create_publisher<shared_arm_interfaces::msg::ArmJointCommand>(
       "/arm/driver/joint_commands", 10);
@@ -136,6 +141,10 @@ TEST_F(ArmCommandTest, VelocityCommandExpiresToZero) {
 }
 
 TEST_F(ArmCommandTest, BlocksOutwardSpeedNearBothLimitsButAllowsInwardSpeed) {
+  encoder_count = static_cast<uint16_t>(0.95 * 16384.0 / (2.0 * M_PI));
+  run(80ms);
+  publish_velocity("joint_1", 0.2); run(60ms);
+  EXPECT_GT(speed_value(latest(1, 0xC1)), 0);
   encoder_count = static_cast<uint16_t>(0.99 * 16384.0 / (2.0 * M_PI));
   run(80ms);
   publish_velocity("joint_1", 0.2); run(60ms);
@@ -149,6 +158,43 @@ TEST_F(ArmCommandTest, BlocksOutwardSpeedNearBothLimitsButAllowsInwardSpeed) {
   EXPECT_EQ(speed_value(latest(1, 0xC1)), 0);
   publish_velocity("joint_1", 0.2); run(60ms);
   EXPECT_GT(speed_value(latest(1, 0xC1)), 0);
+}
+
+class ConfiguredMarginTest : public ArmCommandTest {
+public:
+  ConfiguredMarginTest() { margin_override = "0.08"; }
+};
+
+TEST_F(ConfiguredMarginTest, AppliesConfiguredMarginInsteadOfDefault) {
+  EXPECT_FALSE(hardware.node->set_parameter(rclcpp::Parameter("speed_limit_margin_rad", 0.01)).successful);
+  encoder_count = static_cast<uint16_t>(0.95 * 16384.0 / (2.0 * M_PI));
+  run(80ms);
+  publish_velocity("joint_1", 0.2); run(60ms);
+  EXPECT_EQ(speed_value(latest(1, 0xC1)), 0);
+  publish_velocity("joint_1", -0.2); run(60ms);
+  EXPECT_LT(speed_value(latest(1, 0xC1)), 0);
+}
+
+TEST_F(ArmCommandTest, RejectsInvalidConfiguredMargins) {
+  for (const auto & invalid : {rclcpp::Parameter("speed_limit_margin_rad", -0.01),
+      rclcpp::Parameter("speed_limit_margin_rad", std::numeric_limits<double>::quiet_NaN()),
+      rclcpp::Parameter("speed_limit_margin_rad", std::numeric_limits<double>::infinity()),
+      rclcpp::Parameter("speed_limit_margin_rad", "invalid")}) {
+    TestHardware other;
+    rclcpp::NodeOptions options; options.parameter_overrides({invalid});
+    other.node = std::make_shared<rclcpp::Node>("invalid_margin_test", options);
+    ASSERT_EQ(other.on_init(params), hardware_interface::CallbackReturn::SUCCESS);
+    EXPECT_EQ(other.on_configure(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::ERROR);
+  }
+}
+
+TEST_F(ArmCommandTest, AcceptsIntegerZeroMargin) {
+  TestHardware other;
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({rclcpp::Parameter("speed_limit_margin_rad", 0)});
+  other.node = std::make_shared<rclcpp::Node>("zero_margin_test", options);
+  ASSERT_EQ(other.on_init(params), hardware_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(other.on_configure(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::SUCCESS);
 }
 
 TEST_F(ArmCommandTest, RejectsMalformedCommandWithoutApplyingItsValidSubset) {

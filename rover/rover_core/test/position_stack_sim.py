@@ -139,11 +139,14 @@ def main():
         profile = root / 'sim.urdf'
         profile.write_text(urdf.replace('<param name="motion_enabled">false</param>',
                                         '<param name="motion_enabled">true</param>'))
-        log = (root / 'process.log').open('w+')
+        driver_config = root / 'arm_driver.yaml'
+        driver_config.write_text('/**:\n  ros__parameters:\n    speed_limit_margin_rad: 0.08\n')
+        log_path = root / 'process.log'
+        log = log_path.open('w+')
         try:
             children.append(subprocess.Popen([
                 'ros2', 'launch', 'chasmata_arm_real_driver', 'arm_control.launch.py',
-                f'urdf:={profile}', f'controllers:={controllers}',
+                f'urdf:={profile}', f'controllers:={controllers}', f'driver_config:={driver_config}',
             ], stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
             children.append(subprocess.Popen([
                 'ros2', 'run', 'rover_core', 'rover', '--ros-args', '-p', 'arm_backend:=real',
@@ -152,6 +155,8 @@ def main():
             node.wait(lambda: node.status is not None and node.status.hardware_active and
                       node.status.feedback_fresh and node.status.motor_status_safe and node.status.estop_clear and
                       node.rearm.service_is_ready(), 40, 'driver startup')
+            node.wait(lambda: 'Outward speed limit margin: 0.080000 rad' in log_path.read_text(),
+                      5, 'configured driver speed-limit margin')
             # The driver requires a 500 ms healthy dwell.
             end = time.monotonic() + 0.7
             while time.monotonic() < end:

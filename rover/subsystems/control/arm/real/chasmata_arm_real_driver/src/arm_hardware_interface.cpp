@@ -6,6 +6,7 @@
 #include <optional>
 
 #include <pluginlib/class_list_macros.hpp>
+#include <rcl_interfaces/msg/parameter_descriptor.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <urdf/model.h>
 
@@ -17,7 +18,6 @@ constexpr double PI = 3.14159265358979323846;
 constexpr double DEGREES_TO_RADIANS = PI / 180.0;
 constexpr double RPM_TO_RADIANS_PER_SECOND = TWO_PI / 60.0;
 constexpr auto POSITION_TIMEOUT = std::chrono::milliseconds(500);
-constexpr double SPEED_LIMIT_MARGIN_RADIANS = 0.02;
 constexpr auto SPEED_TIMEOUT = std::chrono::milliseconds(250);
 constexpr auto ESTOP_TIMEOUT = std::chrono::milliseconds(500);
 constexpr auto RECOVERY_DWELL = std::chrono::milliseconds(500);
@@ -268,6 +268,34 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_configure(
     const rclcpp_lifecycle::State & /*previous_state*/) {
   RCLCPP_INFO(rclcpp::get_logger("ArmHardwareInterface"), "Configuring...");
   node_ = this->get_node();
+  try {
+    if (!node_->has_parameter("speed_limit_margin_rad")) {
+      rcl_interfaces::msg::ParameterDescriptor descriptor;
+      descriptor.dynamic_typing = true;
+      descriptor.read_only = true;
+      node_->declare_parameter("speed_limit_margin_rad", rclcpp::ParameterValue(0.02), descriptor);
+    }
+    const auto margin = node_->get_parameter("speed_limit_margin_rad");
+    if (margin.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE)
+      speed_limit_margin_rad_ = margin.as_double();
+    else if (margin.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER)
+      speed_limit_margin_rad_ = static_cast<double>(margin.as_int());
+    else {
+      RCLCPP_ERROR(rclcpp::get_logger("ArmHardwareInterface"), "speed_limit_margin_rad must be numeric");
+      return hardware_interface::CallbackReturn::ERROR;
+    }
+    if (!std::isfinite(speed_limit_margin_rad_) || speed_limit_margin_rad_ < 0.0) {
+      RCLCPP_ERROR(rclcpp::get_logger("ArmHardwareInterface"),
+                   "speed_limit_margin_rad must be a finite non-negative number in radians");
+      return hardware_interface::CallbackReturn::ERROR;
+    }
+  } catch (const std::exception & error) {
+    RCLCPP_ERROR(rclcpp::get_logger("ArmHardwareInterface"),
+                 "Invalid speed_limit_margin_rad: %s", error.what());
+    return hardware_interface::CallbackReturn::ERROR;
+  }
+  RCLCPP_INFO(rclcpp::get_logger("ArmHardwareInterface"),
+              "Outward speed limit margin: %.6f rad", speed_limit_margin_rad_);
   ensure_estop_subscription(node_);
   return hardware_interface::CallbackReturn::SUCCESS;
 }
@@ -710,8 +738,8 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
     } else if (joint.direct_mode == DirectDrive::SPEED) {
       double speed = joint.direct_value;
       if (joint.has_position_feedback &&
-          ((speed > 0.0 && joint.position >= joint.position_max - SPEED_LIMIT_MARGIN_RADIANS) ||
-           (speed < 0.0 && joint.position <= joint.position_min + SPEED_LIMIT_MARGIN_RADIANS))) {
+          ((speed > 0.0 && joint.position >= joint.position_max - speed_limit_margin_rad_) ||
+           (speed < 0.0 && joint.position <= joint.position_min + speed_limit_margin_rad_))) {
         speed = 0.0;
       }
       cmd_msg = motor_driver_->speed_control(joint.can_id,

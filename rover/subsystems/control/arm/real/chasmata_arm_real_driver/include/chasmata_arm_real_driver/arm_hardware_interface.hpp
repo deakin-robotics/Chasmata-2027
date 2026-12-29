@@ -133,6 +133,7 @@ private:
   std::mutex lifecycle_mutex_;
   bool active_{false};
   bool motion_enabled_{false};
+  double speed_limit_margin_rad_{0.02};
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr folded_service_;
   void send_frame(can_msgs::msg::Frame frame);
   bool fault_latched_{false};

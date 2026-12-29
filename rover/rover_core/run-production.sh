@@ -69,7 +69,7 @@ try:
     interface = config.get('can_interface') if isinstance(config, dict) else None
     if not isinstance(interface, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,15}', interface):
         raise ValueError('can_interface must name the commissioned SocketCAN interface')
-    for name in ('arm_manual.yaml', 'robot_arm.urdf', 'arm_controllers.yaml'):
+    for name in ('arm_manual.yaml', 'robot_arm.urdf', 'arm_controllers.yaml', 'arm_driver.yaml'):
         if not os.path.isfile(os.path.join(root, name)):
             raise ValueError(f'missing commissioned arm configuration: {name}')
     with open(f'/sys/class/net/{interface}/type', encoding='ascii') as interface_type:
@@ -95,7 +95,7 @@ fi
 if [[ "$ARM_BACKEND" == real ]]; then
   ros2 run nobleo_socketcan_bridge socketcan_bridge --ros-args -p interface:="$ARM_CAN_INTERFACE" &
   child_pids+=("$!")
-  ros2 launch chasmata_arm_real_driver arm_control.launch.py urdf:=/etc/rover/arm/robot_arm.urdf controllers:=/etc/rover/arm/arm_controllers.yaml &
+  ros2 launch chasmata_arm_real_driver arm_control.launch.py urdf:=/etc/rover/arm/robot_arm.urdf controllers:=/etc/rover/arm/arm_controllers.yaml driver_config:=/etc/rover/arm/arm_driver.yaml &
   child_pids+=("$!")
   ros2 launch rover_core rover.launch.xml drive_backend:="$DRIVE_BACKEND" arm_backend:=real arm_manual_config:=/etc/rover/arm/arm_manual.yaml &
 else

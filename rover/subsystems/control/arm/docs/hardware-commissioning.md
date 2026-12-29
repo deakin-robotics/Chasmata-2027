@@ -50,7 +50,7 @@ The joint assignments and folded angles persist in the profile. The captured mul
 | Invalid 14-bit encoder payload | Discard the frame | Stop commands if valid feedback times out |
 | Unresolved encoder position | Stop current commands when a position becomes invalid | Direct speed remains available with fresh feedback. Position control requires a resolved angle |
 | Measured speed > 1.5 × URDF velocity + 0.1 rad/s | Stop commands | Wait for fresh feedback showing all joints within their URDF velocity limits, then send a new command |
-| Speed command points outward within 0.02 rad of a joint limit | Send zero speed for that joint when its position is resolved | Command motion away from the limit |
+| Speed command points outward within the configured margin of a joint limit | Send zero speed for that joint when its position is resolved | Command motion away from the limit |
 | E-stop asserted before the first clear heartbeat | Block motion | Clear via live authority and send a fresh command once the startup checks pass |
 | E-stop asserted after the first clear heartbeat, or clear heartbeat expires after 500 ms | Latch inhibit | Clear via live authority, then explicit rearm |
 | Direct position refresh exceeds 500 ms or speed refresh exceeds 250 ms | Clear direct commands and request zero speed | Start a fresh command stream |
@@ -60,6 +60,8 @@ The joint assignments and folded angles persist in the profile. The captured mul
 | Host/process failure or complete CAN/power loss | Host cannot guarantee delivery or stopping | Independent motor watchdog, brakes/support and hardware stop required |
 
 These categories are explicit coverage, not a claim to account for every possible physical fault. Unreported overtemperature/current/voltage faults, silent encoder zero resets, mechanical failures, joint collisions and multiple competing publishers cannot be fully detected from these two CAN status payloads. The URDF has no validated collision geometry. Software command limiting does not establish the motor's actual speed/current limits.
+
+Set `speed_limit_margin_rad` in the real driver's `arm_driver.yaml`. It applies to every joint and defaults to `0.02` rad. The value must be finite and non-negative. Select and validate it during commissioning against the arm's speed, stopping behavior and physical limits. Pass a commissioned file to `arm_control.launch.py` with `driver_config:=/path/to/arm_driver.yaml`; restart the driver after changing it.
 
 ### Heartbeats and command authority
 
