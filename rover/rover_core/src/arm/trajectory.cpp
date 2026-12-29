@@ -131,7 +131,8 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
   const bool partial = std::all_of(name_set.begin(), name_set.end(),
     [](const std::string & name) { return kProximal.count(name) > 0; });
   const bool full = name_set == kAllJoints;
-  if (name_set.size() != names.size() || !(partial || full) || (orientation_locked_ && !full)) {
+  const bool allowed_for_lock_state = orientation_locked_ ? full : partial;
+  if (name_set.size() != names.size() || !allowed_for_lock_state) {
     abort(goal_handle, FollowJointTrajectory::Result::INVALID_JOINTS,
       "The trajectory must contain J1-J3 when orientation is unlocked or all six joints when orientation is locked.");
     return;
