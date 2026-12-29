@@ -20,8 +20,16 @@ docker compose -f docker-compose.yml up --build
 Open `http://<base-station-lan-ip>/driver`, `/arm`, or `/ecam`. The
 `basestation.local` address is optional and requires separate name resolution.
 
-On the Rover PC, copy the drivetrain driver's `config/drivetrain_hardware.example.yaml`
-to `config/drivetrain_hardware.yaml`, fill in the hardware settings and run:
+On the Rover PC, configure the drivetrain and arm before starting production.
+Copy the drivetrain driver's `config/drivetrain_hardware.example.yaml` to
+`config/drivetrain_hardware.yaml` and fill in the hardware settings. In
+`rover/subsystems/control/arm/real/config`, copy `arm_config.example.yaml` to
+`arm_config.yaml`, configure it for the commissioned arm, and place the arm
+team's `robot_arm.urdf` in the same directory. Bring up the configured CAN
+interface and connect the E-stop authority before starting.
+
+See the [Rover Control production instructions](rover/rover_core/README.md)
+for commissioning details and options for disabling a subsystem. Then run:
 
 ```bash
 cd rover/rover_core
@@ -30,7 +38,8 @@ docker compose up --build prod
 
 ## Local development
 
-Create the shared camera network once:
+On Docker Desktop, enable host networking (version 4.34 or newer). Create the
+shared camera network once:
 
 ```powershell
 docker network create chasmata-local-media
@@ -54,10 +63,15 @@ docker compose -f docker-compose.local.yml up --build
 
 **GUI**
 
+Install dependencies on the first setup, then start the development server.
+
 ```powershell
 cd gui
+npm install
 npm start
 ```
+
+Open `http://localhost:4200`.
 
 ## 🗂️ Repository layout
 
