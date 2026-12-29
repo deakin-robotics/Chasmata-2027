@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cctype>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -19,12 +20,14 @@
 
 #include <control_msgs/action/follow_joint_trajectory.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <rclcpp/executors/single_threaded_executor.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <sensor_msgs/msg/joy.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/empty.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <std_srvs/srv/trigger.hpp>
 #include <shared_telemetry_interfaces/msg/arm_override_state.hpp>
 #include <shared_telemetry_interfaces/msg/fma_mode_state.hpp>
 #include <shared_telemetry_interfaces/msg/fma_state.hpp>
@@ -75,6 +78,12 @@ private:
   const std::set<std::string> arm_modes_{"MANUAL", "POSITION", "MANAGED", "STOWED"};
   rclcpp::Publisher<shared_telemetry_interfaces::msg::FmaState>::SharedPtr fma_publisher_;
   rclcpp::Publisher<std_msgs::msg::Empty>::SharedPtr heartbeat_publisher_;
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr arm_rearm_client_;
+  rclcpp::CallbackGroup::SharedPtr arm_rearm_client_group_;
+  rclcpp::CallbackGroup::SharedPtr arm_rearm_service_group_;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr arm_rearm_service_;
+  std::unique_ptr<rclcpp::executors::SingleThreadedExecutor> arm_rearm_executor_;
+  std::thread arm_rearm_thread_;
   std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions_;
   rclcpp::TimerBase::SharedPtr tick_timer_, heartbeat_timer_;
 };

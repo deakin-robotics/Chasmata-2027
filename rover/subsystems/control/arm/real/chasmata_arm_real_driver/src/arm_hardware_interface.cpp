@@ -359,7 +359,7 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
   }
 
   rearm_service_ = node->create_service<std_srvs::srv::Trigger>(
-      "/arm/rearm",
+      "/arm/driver/rearm",
       [this](const std_srvs::srv::Trigger::Request::SharedPtr,
              std_srvs::srv::Trigger::Response::SharedPtr response) {
         std::lock_guard<std::mutex> lock(lifecycle_mutex_);

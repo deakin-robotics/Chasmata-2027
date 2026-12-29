@@ -468,5 +468,3 @@ TEST_F(ArmBackendSelection, InvalidDriveSelectionFails)
   options.parameter_overrides({rclcpp::Parameter("drive_backend", "invalid")});
   EXPECT_THROW(rover::make_rover_node(options), std::invalid_argument);
 }
-
-\n

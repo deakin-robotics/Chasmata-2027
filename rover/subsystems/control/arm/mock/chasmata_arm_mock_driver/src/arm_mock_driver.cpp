@@ -145,7 +145,7 @@ ArmMockDriver::ArmMockDriver(const rclcpp::NodeOptions & options) : Node("rover_
   fault_service_ = create_service<srv::SetFault>("/mock/arm/set_fault",
     [this](const std::shared_ptr<srv::SetFault::Request> request,
       std::shared_ptr<srv::SetFault::Response> response) { on_fault(request, response); });
-  rearm_service_ = create_service<std_srvs::srv::Trigger>("/arm/rearm",
+  rearm_service_ = create_service<std_srvs::srv::Trigger>("/arm/driver/rearm",
     [this](const std_srvs::srv::Trigger::Request::SharedPtr,
       std_srvs::srv::Trigger::Response::SharedPtr response) {
       const bool faulted = std::any_of(faults_.begin(), faults_.end(), [](std::uint8_t value) { return value != 0; });

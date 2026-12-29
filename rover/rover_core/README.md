@@ -19,8 +19,9 @@ Copy `config/arm_manual.example.yaml` to configure six positive Manual speed
 limits in radians per second, within the commissioned joint limits; pass its
 path as `arm_manual_config:=<path>`. The real driver launch starts the
 joint-state broadcaster; Rover Core hosts `/arm_controller/follow_joint_trajectory`.
-Use the GUI's Clear Faults button to rearm; mode selection remains a separate
-action. Development uses the mock driver by default; production uses the real one.
+Use Rover Core's `/arm/rearm` service (also called by the GUI's Clear Faults
+button) to rearm the selected driver; mode selection remains a separate action.
+Development uses the mock driver by default; production uses the real one.
 
 For an isolated ROS-domain integration check with a simulated CAN bus and the
 real trajectory controller, source the workspace and run:
@@ -73,8 +74,8 @@ docker compose up --build prod
 
 Production starts the real drivetrain and arm backends, the arm controller and
 the SocketCAN bridge. It does not configure the CAN interface or provide the
-E-stop authority. Use the GUI Clear Faults button to rearm the driver when
-required, then select the desired arm mode. Synthetic camera feeds run in
+E-stop authority. Use `/arm/rearm` through Rover Core (or the GUI Clear Faults
+button) to rearm the driver when required, then select the desired arm mode. Synthetic camera feeds run in
 development; the production stack does not yet start cameras.
 
 For an isolated hardware test, set `DRIVE_BACKEND` or `ARM_BACKEND` to

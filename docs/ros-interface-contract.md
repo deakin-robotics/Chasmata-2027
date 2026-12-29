@@ -345,6 +345,31 @@ mode selection, joystick mapping, trajectory validation, and trajectory
 setpoint generation. The driver executes setpoints and publishes measured
 joint feedback separately on `/arm/telemetry/joint_states`.
 
+### Arm rearm
+
+```yaml
+service: /arm/rearm
+type: std_srvs/srv/Trigger
+server: Rover Control
+client: GUI or operator tooling
+behavior:
+  forwards_to: /arm/driver/rearm
+  response: selected_driver_result
+  unavailable_driver: {success: false, message: Selected_arm_driver_rearm_service_is_unavailable}
+purpose: Stable backend-neutral recovery endpoint; the selected driver enforces its safety checks.
+```
+
+```yaml
+service: /arm/driver/rearm
+type: std_srvs/srv/Trigger
+server: Selected mock or real arm driver
+client: Rover Control
+behavior:
+  public_access: through_/arm/rearm
+  decision: selected_driver_safety_and_readiness_checks
+purpose: Internal driver rearm request forwarded by Rover Control.
+```
+
 ### Arm driver control status
 
 ```yaml

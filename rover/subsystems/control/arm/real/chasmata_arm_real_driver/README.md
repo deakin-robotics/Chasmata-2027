@@ -20,7 +20,7 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 - Rover Core owns arm modes, orientation lock, joystick routing and trajectory validation/interpolation for both mock and real drivers.
 - `/arm/driver/joint_commands` is the driver's only motion command topic. It carries joint positions in radians and velocities in radians per second. The real driver validates each command against current feedback, motor safety and configured joint limits before execution.
 - Velocity commands expire after 250 ms and position commands after 500 ms. Missing feedback, motor faults, CAN errors, E-stop and overspeed stop motion. The driver reports health and measured joint feedback through the shared telemetry topics.
-- `/arm/rearm` requires an enabled commissioning profile, a clear live E-stop, 500 ms of healthy feedback and stationary joints.
+- Rover Core forwards `/arm/rearm` to this driver's internal `/arm/driver/rearm` service. Rearm requires an enabled commissioning profile, a clear live E-stop, 500 ms of healthy feedback and stationary joints.
 - Missing feedback, reported motor faults, CAN errors and overspeed stop commands. Fresh healthy feedback permits a new command. Wrapped-encoder turn tracking retains the previous reference and assumes the closest equivalent turn after a gap; physically verify it because the arm may have moved during that gap.
 - With a generated setup profile, `/arm/confirm_folded_pose` captures measured multi-turn counts for all joints at the supported folded pose with E-stop asserted. With a legacy profile it resolves ambiguous wrapped encoder turns.
 - `/arm/set_home` is removed. It previously reset local state without verifying a motor acknowledgement. Folded confirmation does not redefine the encoder origin.
@@ -32,7 +32,7 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 | --- | --- | --- |
 | `/arm/driver/joint_commands` | `shared_arm_interfaces/msg/ArmJointCommand` | Joint position setpoints in radians and velocity setpoints in radians per second |
 | `/estop` | `std_msgs/msg/Bool` | Live stop-state heartbeat |
-| `/arm/rearm` | `std_srvs/srv/Trigger` | Deliberate recovery acknowledgement |
+| `/arm/driver/rearm` | `std_srvs/srv/Trigger` | Internal deliberate recovery request; call through Rover Core's `/arm/rearm` service |
 | `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Confirm calibrated turn reference without motion |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Core trajectory interface; setpoints are streamed to the shared command topic |
 | `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz joint position and velocity feedback for Rover, GUI, and MoveIt |
