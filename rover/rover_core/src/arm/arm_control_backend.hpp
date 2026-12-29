@@ -32,7 +32,6 @@ public:
 private:
   void on_joint_state(const sensor_msgs::msg::JointState & message);
   void on_control_status(const shared_telemetry_interfaces::msg::ArmControlStatus & status);
-  void apply_velocities(const std::map<std::string, double> & velocities);
   rclcpp_action::GoalResponse handle_goal(const rclcpp_action::GoalUUID &, std::shared_ptr<const FollowJointTrajectory::Goal> goal);
   rclcpp_action::CancelResponse handle_cancel(const std::shared_ptr<GoalHandleTrajectory>);
   void handle_accepted(const std::shared_ptr<GoalHandleTrajectory> goal_handle);
@@ -61,7 +60,7 @@ private:
   bool position_mode_{false};
   bool trajectory_reserved_{false};
   bool trajectory_cancel_requested_{false};
-  uint64_t mode_generation_{0};
+  uint64_t control_generation_{0};
   uint64_t trajectory_generation_{0};
   std::chrono::steady_clock::time_point last_joy_time_{};
   std::mutex trajectory_mutex_;

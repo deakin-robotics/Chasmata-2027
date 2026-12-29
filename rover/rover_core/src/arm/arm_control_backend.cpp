@@ -26,9 +26,16 @@ ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
     [this](const shared_telemetry_interfaces::msg::ArmControlStatus & status) { on_control_status(status); });
   subscriptions_.push_back(node_.create_subscription<std_msgs::msg::Bool>("/arm/ik/orientation_lock", 10,
     [this](std_msgs::msg::Bool::SharedPtr message) {
-      orientation_locked_ = message->data;
-      if (orientation_locked_) {
-        publish_joint_command({}, {{"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
+      {
+        std::lock_guard<std::mutex> lock(command_mutex_);
+        const bool lock_changed = orientation_locked_.exchange(message->data) != message->data;
+        if (lock_changed) {
+          ++control_generation_;
+          if (trajectory_reserved_) stop_trajectory_commands_locked();
+        }
+        if (message->data || lock_changed) {
+          publish_joint_command_locked({}, {{"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
+        }
       }
       publish_orientation_lock_state();
     }));
@@ -48,12 +55,12 @@ std::optional<bool> ArmControlBackend::take_mode_result()
 {
   if (!due_ || std::chrono::steady_clock::now() < *due_) return std::nullopt;
   due_.reset();
-  if (arm_mode_ == requested_mode_) return true;
-  arm_mode_ = requested_mode_;
   {
     std::lock_guard<std::mutex> lock(command_mutex_);
+    if (arm_mode_ == requested_mode_) return true;
+    arm_mode_ = requested_mode_;
     position_mode_ = arm_mode_ == "POSITION";
-    ++mode_generation_;
+    ++control_generation_;
     publish_joint_command_locked({}, {{"base_joint", 0.0}, {"shoulder_joint", 0.0}, {"elbow_joint", 0.0},
       {"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
   }
@@ -132,7 +139,7 @@ void ArmControlBackend::publish_joint_command_locked(const std::map<std::string,
 bool ArmControlBackend::publish_trajectory_command(const std::map<std::string, double> & positions, uint64_t generation)
 {
   std::lock_guard<std::mutex> lock(command_mutex_);
-  if (!position_mode_ || generation != mode_generation_ || trajectory_cancel_requested_) return false;
+  if (!position_mode_ || generation != control_generation_ || trajectory_cancel_requested_) return false;
   publish_joint_command_locked(positions, {});
   return true;
 }

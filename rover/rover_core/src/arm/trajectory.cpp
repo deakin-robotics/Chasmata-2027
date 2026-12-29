@@ -40,7 +40,7 @@ rclcpp_action::GoalResponse ArmControlBackend::handle_goal(
     return rclcpp_action::GoalResponse::REJECT;
   trajectory_reserved_ = true;
   trajectory_cancel_requested_ = false;
-  trajectory_generation_ = mode_generation_;
+  trajectory_generation_ = control_generation_;
   return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
 }
 
@@ -74,7 +74,7 @@ void ArmControlBackend::handle_accepted(const std::shared_ptr<GoalHandleTrajecto
     }
     {
       std::lock_guard<std::mutex> lock(command_mutex_);
-      if (trajectory_generation_ == mode_generation_) stop_trajectory_commands_locked();
+      if (trajectory_generation_ == control_generation_) stop_trajectory_commands_locked();
       trajectory_reserved_ = false;
     }
     finished->store(true);
@@ -109,7 +109,7 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
     {
       std::lock_guard<std::mutex> lock(command_mutex_);
       canceled = trajectory_cancel_requested_;
-      invalid_mode = !position_mode_ || generation != mode_generation_;
+      invalid_mode = !position_mode_ || generation != control_generation_;
     }
     if (canceled) {
       while (!goal_handle->is_canceling() && rclcpp::ok(node_.get_node_base_interface()->get_context()) && !stopping_)
@@ -118,7 +118,7 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
       return true;
     }
     if (invalid_mode) {
-      abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL, "Arm Position mode changed.");
+      abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL, "Arm control authority changed.");
       return true;
     }
     return false;
