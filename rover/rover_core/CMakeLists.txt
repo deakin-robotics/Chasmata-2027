@@ -46,8 +46,7 @@ add_library(rover_node SHARED
   src/rover/fma_control.cpp
   src/drive/mock_drive_backend.cpp
   src/drive/real_drive_backend.cpp
-  src/arm/mock_arm_backend.cpp
-  src/arm/real_arm_backend.cpp
+  src/arm/arm_control_backend.cpp
   src/arm/arm_control.cpp
   src/arm/trajectory.cpp)
 target_include_directories(rover_node PUBLIC
@@ -94,11 +93,7 @@ if(BUILD_TESTING)
   ament_add_gtest(test_position_arm_backend test/test_position_arm_backend.cpp)
   target_link_libraries(test_position_arm_backend rover_node)
   ament_target_dependencies(test_position_arm_backend control_msgs controller_manager_msgs chasmata_arm_real_driver
-    rclcpp rclcpp_action rover_drivetrain_interfaces sensor_msgs std_msgs shared_telemetry_interfaces)
-  ament_add_gtest(test_real_arm_integration test/test_real_arm_integration.cpp)
-  target_link_libraries(test_real_arm_integration rover_node chasmata_arm_real_driver::arm_hardware_interface)
-  ament_target_dependencies(test_real_arm_integration control_msgs controller_manager_msgs chasmata_arm_real_driver hardware_interface rclcpp rclcpp_action rclcpp_lifecycle
-    can_msgs rover_arm_interfaces rover_drivetrain_interfaces std_msgs std_srvs action_msgs shared_telemetry_interfaces sensor_msgs)
+    rclcpp rclcpp_action rover_drivetrain_interfaces sensor_msgs std_msgs shared_telemetry_interfaces shared_arm_interfaces)
   ament_add_gtest(test_real_drive_backend test/test_real_drive_backend.cpp)
   target_include_directories(test_real_drive_backend PRIVATE src/drive)
   target_link_libraries(test_real_drive_backend rover_node)

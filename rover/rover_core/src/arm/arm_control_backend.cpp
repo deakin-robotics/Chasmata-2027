@@ -1,18 +1,20 @@
-#include "mock_arm_backend.hpp"
+#include "arm_control_backend.hpp"
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
 
 namespace rover
 {
-MockArmBackend::MockArmBackend(rclcpp::Node & node, double delay_seconds)
+ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
  : node_(node), delay_(std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(delay_seconds)))
 {
+  const auto speeds = node_.declare_parameter<std::vector<double>>(
+    "arm_manual_speed_rad_s", std::vector<double>(6, 0.5));
+  if (speeds.size() != manual_speeds_.size() ||
+      std::any_of(speeds.begin(), speeds.end(), [](double speed) { return !std::isfinite(speed) || speed <= 0.0; }))
+    throw std::invalid_argument("arm_manual_speed_rad_s must contain six positive finite values");
+  std::copy(speeds.begin(), speeds.end(), manual_speeds_.begin());
   for (const auto * name : kJointNames) { positions_[name] = 0.0; velocities_[name] = 0.0; }
-  rearm_service_ = node_.create_service<std_srvs::srv::Trigger>("/arm/rearm",
-    [this](const std_srvs::srv::Trigger::Request::SharedPtr, std_srvs::srv::Trigger::Response::SharedPtr response) {
-      const bool trajectory_active = std::any_of(trajectory_workers_.begin(), trajectory_workers_.end(),
-        [](const TrajectoryWorker & worker) { return !worker.finished->load(); });
-      response->success = !trajectory_active;
-      response->message = trajectory_active ? "Cancel the active trajectory before recovery." : "Simulated arm ready.";
-    });
   orientation_publisher_ = node_.create_publisher<std_msgs::msg::UInt8>("/arm/ik/position_mode", rclcpp::QoS(1).reliable().transient_local());
   joint_command_publisher_ = node_.create_publisher<shared_arm_interfaces::msg::ArmJointCommand>(
     "/arm/driver/joint_commands", rclcpp::QoS(rclcpp::KeepLast(1)).reliable());
@@ -29,18 +31,18 @@ MockArmBackend::MockArmBackend(rclcpp::Node & node, double delay_seconds)
       }
     }));
   trajectory_server_ = rclcpp_action::create_server<FollowJointTrajectory>(&node_, "/arm_controller/follow_joint_trajectory",
-    std::bind(&MockArmBackend::handle_goal, this, std::placeholders::_1, std::placeholders::_2),
-    std::bind(&MockArmBackend::handle_cancel, this, std::placeholders::_1),
-    std::bind(&MockArmBackend::handle_accepted, this, std::placeholders::_1));
+      std::bind(&ArmControlBackend::handle_goal, this, std::placeholders::_1, std::placeholders::_2),
+      std::bind(&ArmControlBackend::handle_cancel, this, std::placeholders::_1),
+      std::bind(&ArmControlBackend::handle_accepted, this, std::placeholders::_1));
   publish_orientation();
 }
-void MockArmBackend::request_mode(const std::string & mode)
+void ArmControlBackend::request_mode(const std::string & mode)
 {
   requested_mode_ = mode;
   due_ = std::chrono::steady_clock::now() + delay_;
 }
-void MockArmBackend::cancel_mode_request() { due_.reset(); }
-std::optional<bool> MockArmBackend::take_mode_result()
+void ArmControlBackend::cancel_mode_request() { due_.reset(); }
+std::optional<bool> ArmControlBackend::take_mode_result()
 {
   if (!due_ || std::chrono::steady_clock::now() < *due_) return std::nullopt;
   due_.reset();
@@ -49,13 +51,13 @@ std::optional<bool> MockArmBackend::take_mode_result()
     {"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
   return true;
 }
-void MockArmBackend::publish_orientation()
+void ArmControlBackend::publish_orientation()
 {
   std_msgs::msg::UInt8 message;
   message.data = orientation_locked_ ? 2 : 1;
   orientation_publisher_->publish(message);
 }
-void MockArmBackend::on_joint_state(const sensor_msgs::msg::JointState & message)
+void ArmControlBackend::on_joint_state(const sensor_msgs::msg::JointState & message)
 {
   if (message.name.size() != kJointNames.size() || message.name.size() != message.position.size() ||
     (!message.velocity.empty() && message.velocity.size() != message.name.size())) return;
@@ -79,13 +81,13 @@ void MockArmBackend::on_joint_state(const sensor_msgs::msg::JointState & message
   ++joint_state_revision_;
   joint_state_time_ = received_at;
 }
-void MockArmBackend::on_control_status(const shared_telemetry_interfaces::msg::ArmControlStatus & status)
+void ArmControlBackend::on_control_status(const shared_telemetry_interfaces::msg::ArmControlStatus & status)
 {
   std::lock_guard<std::mutex> lock(status_mutex_);
   control_status_ = status;
   status_time_ = std::chrono::steady_clock::now();
 }
-void MockArmBackend::publish_joint_command(const std::map<std::string, double> & positions,
+void ArmControlBackend::publish_joint_command(const std::map<std::string, double> & positions,
   const std::map<std::string, double> & velocities)
 {
   std::lock_guard<std::mutex> lock(command_mutex_);

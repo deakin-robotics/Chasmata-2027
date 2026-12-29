@@ -16,6 +16,7 @@
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <sensor_msgs/msg/joy.hpp>
 #include <std_msgs/msg/bool.hpp>
+#include <std_srvs/srv/trigger.hpp>
 namespace chasmata_arm_mock_driver
 {
 class ArmMockDriver final : public rclcpp::Node
@@ -67,6 +68,7 @@ private:
   rclcpp::Subscription<shared_arm_interfaces::msg::ArmJointCommand>::SharedPtr command_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr high_rate_sub_;
   rclcpp::Service<srv::SetFault>::SharedPtr fault_service_;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr rearm_service_;
   std::unique_ptr<shared_ecam_alerts::Reporter> alerts_;
   bool high_rate_enabled_{false};
   rclcpp::TimerBase::SharedPtr state_timer_;

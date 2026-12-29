@@ -1,4 +1,4 @@
-> **Historical review:** the control paths, findings and readiness assessments below describe the checkout at the time of the review; they are not the current implementation. Rover Control now provides the real Manual/Position adapter and mode handoffs, and Clear Faults calls `/arm/rearm`. See the [Rover startup guide](../../../rover/README.md) and [hardware commissioning](hardware-commissioning.md) for current setup. Physical validation and hardware-specific calibration remain open.
+> **Historical review:** the findings and readiness assessments below describe the checkout at the time of the review. The current design uses one Rover Core arm behavior for mock and real drivers; it publishes `shared_arm_interfaces/msg/ArmJointCommand` on `/arm/driver/joint_commands`. The real driver executes those setpoints and reports feedback. See the [arm operating guide](../README.md) and [hardware commissioning](hardware-commissioning.md) for current setup. Physical validation and hardware-specific calibration remain open.
 
 ## Control paths at the time of review
 
@@ -72,7 +72,7 @@ faults and recovery steps. No readiness entry here is a substitute for that reco
 | E9 | [MoveIt bridge](../../../../basestation/basestation_arm_moveit_bridge/src/basestation_arm_moveit_bridge.cpp), [MoveIt documentation](../../../../basestation/docs/arm-moveit.md) | Pose planning, orientation lock, action execution/cancellation and status. |
 | E10 | [MoveIt URDF](../../../../basestation/basestation_arm_moveit_config/config/arm.urdf), [GUI URDF](../../../../gui/public/assets/kinematics/arm.urdf), [configuration tests](../../../../basestation/test/test_arm_configuration.py) | Joint/limit compatibility and present geometry boundary. |
 | E11 | [EE driver](../real/rover_end_effector_driver/src/ee_driver_node.cpp), [EE parameters](../real/rover_end_effector_driver/config/ee_params.yaml) | Separate CAN ID 0x07 command node, E-stop and shutdown stop. |
-| E12 | [Driver tests](../real/chasmata_arm_real_driver/test/test_direct_drive.cpp), [build definition](../real/chasmata_arm_real_driver/CMakeLists.txt) | Existing synthetic-feedback tests for persistence, invalid inputs, limits, stale feedback, E-stop and reactivation. |
+| E12 | [Driver tests](../real/chasmata_arm_real_driver/test/test_arm_joint_command.cpp), [build definition](../real/chasmata_arm_real_driver/CMakeLists.txt) | The current test suite covers the shared joint-command contract and real-driver validation; the historical findings above refer to the earlier direct-drive implementation. |
 
 ## Verification performed for this review
 

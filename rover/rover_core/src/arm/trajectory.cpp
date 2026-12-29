@@ -1,4 +1,4 @@
-#include "mock_arm_backend.hpp"
+#include "arm_control_backend.hpp"
 
 namespace rover
 {
@@ -32,19 +32,19 @@ bool has_duplicate_names(const T & entries)
 }
 }  // namespace
 
-rclcpp_action::GoalResponse MockArmBackend::handle_goal(
+rclcpp_action::GoalResponse ArmControlBackend::handle_goal(
   const rclcpp_action::GoalUUID &, std::shared_ptr<const FollowJointTrajectory::Goal> goal)
 {
   return goal->trajectory.joint_names.empty() || goal->trajectory.points.empty() ?
     rclcpp_action::GoalResponse::REJECT : rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
 }
 
-rclcpp_action::CancelResponse MockArmBackend::handle_cancel(const std::shared_ptr<GoalHandleTrajectory>)
+rclcpp_action::CancelResponse ArmControlBackend::handle_cancel(const std::shared_ptr<GoalHandleTrajectory>)
 {
   return rclcpp_action::CancelResponse::ACCEPT;
 }
 
-void MockArmBackend::handle_accepted(const std::shared_ptr<GoalHandleTrajectory> goal_handle)
+void ArmControlBackend::handle_accepted(const std::shared_ptr<GoalHandleTrajectory> goal_handle)
 {
   for (auto it = trajectory_workers_.begin(); it != trajectory_workers_.end();) {
     if (it->finished->load()) {
@@ -68,7 +68,7 @@ void MockArmBackend::handle_accepted(const std::shared_ptr<GoalHandleTrajectory>
   }), finished});
 }
 
-MockArmBackend::~MockArmBackend()
+ArmControlBackend::~ArmControlBackend()
 {
   stopping_ = true;
   for (auto & worker : trajectory_workers_) {
@@ -76,7 +76,7 @@ MockArmBackend::~MockArmBackend()
   }
 }
 
-void MockArmBackend::abort(
+void ArmControlBackend::abort(
   const std::shared_ptr<GoalHandleTrajectory> & goal_handle, int32_t code, const std::string & message)
 {
   if (!goal_handle->is_active()) return;
@@ -86,7 +86,7 @@ void MockArmBackend::abort(
   goal_handle->abort(result);
 }
 
-void MockArmBackend::execute_trajectory(const std::shared_ptr<GoalHandleTrajectory> & goal_handle)
+void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTrajectory> & goal_handle)
 {
   std::lock_guard<std::mutex> execution_lock(trajectory_mutex_);
   if (stopping_ || !rclcpp::ok(node_.get_node_base_interface()->get_context())) return;

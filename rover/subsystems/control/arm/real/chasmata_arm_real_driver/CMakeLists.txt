@@ -17,16 +17,14 @@ find_package(diagnostic_msgs REQUIRED)
 find_package(rover_arm_interfaces REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
-find_package(action_msgs REQUIRED)
 find_package(urdf REQUIRED)
 find_package(shared_telemetry_interfaces REQUIRED)
+find_package(shared_arm_interfaces REQUIRED)
 find_package(shared_ecam_alerts REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/DirectDrive.msg"
-  "srv/ArmHandoff.srv"
-  "srv/ArmTrajectoryGate.srv"
 )
 rosidl_get_typesupport_target(direct_drive_typesupport ${PROJECT_NAME}
   "rosidl_typesupport_cpp")
@@ -63,9 +61,9 @@ ament_target_dependencies(
   rover_arm_interfaces
   std_msgs
   std_srvs
-  action_msgs
   urdf
   shared_telemetry_interfaces
+  shared_arm_interfaces
   shared_ecam_alerts
 )
 target_link_libraries(arm_hardware_interface chasmata_arm_real_driver_lib "${direct_drive_typesupport}")
@@ -118,10 +116,10 @@ ament_export_dependencies(
   rover_arm_interfaces
   std_msgs
   std_srvs
-  action_msgs
   urdf
   shared_ecam_alerts
   shared_telemetry_interfaces
+  shared_arm_interfaces
 )
 
 ament_export_dependencies(rosidl_default_runtime)
@@ -130,13 +128,13 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(test_configure_arm_motors test/test_configure_arm_motors.py)
   find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(test_direct_drive test/test_direct_drive.cpp TIMEOUT 120)
+  ament_add_gtest(test_arm_joint_command test/test_arm_joint_command.cpp TIMEOUT 120)
   ament_add_gtest(test_single_motor_bench test/test_single_motor_bench.cpp)
   target_link_libraries(test_single_motor_bench chasmata_arm_real_driver_lib)
   ament_target_dependencies(test_single_motor_bench rclcpp std_msgs std_srvs can_msgs)
-  target_link_libraries(test_direct_drive arm_hardware_interface)
-  ament_target_dependencies(test_direct_drive hardware_interface rclcpp rclcpp_lifecycle
-    can_msgs rover_arm_interfaces std_msgs std_srvs action_msgs)
+  target_link_libraries(test_arm_joint_command arm_hardware_interface)
+  ament_target_dependencies(test_arm_joint_command hardware_interface rclcpp rclcpp_lifecycle
+    can_msgs rover_arm_interfaces std_msgs std_srvs shared_telemetry_interfaces shared_arm_interfaces)
 endif()
 
 # Finalize package

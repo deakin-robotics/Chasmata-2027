@@ -302,39 +302,33 @@ axes: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 buttons: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 ```
 
-Rover maps each nonzero Arm axis to a velocity setpoint up to 0.5 rad/s. The
-mock driver integrates the latest setpoint at its 10 Hz state update.
+Rover maps each nonzero Arm axis to a velocity setpoint using the configured
+`arm_manual_speed_rad_s` value for that joint.
 
-### Mock arm joint commands
+### Arm driver joint commands
 
 ```yaml
 topic: /arm/driver/joint_commands
 type: shared_arm_interfaces/msg/ArmJointCommand
 publisher: Rover Control
-subscriber: chasmata_arm_mock_driver
+subscriber: Selected mock or real arm driver
 contract:
-  position_joint_names: {type: string[]}
-  positions: {type: float64[], unit: rad}
-  velocity_joint_names: {type: string[]}
-  velocities: {type: float64[], unit: rad/s}
+  position_joint_names: {type: string[], meaning: names corresponding to positions}
+  positions: {type: float64[], unit: rad, meaning: joint position targets}
+  velocity_joint_names: {type: string[], meaning: names corresponding to velocities}
+  velocities: {type: float64[], unit: rad/s, meaning: joint velocity setpoints}
 behavior:
-  position_names_match_positions: true
-  velocity_names_match_velocities: true
-  empty_groups_allowed: true
-  duplicate_or_unknown_names: reject_message
-  position_targets: immediate_and_clamped_to_joint_limits
-  velocity_setpoints: latest_per_named_joint_integrated_at_10_hz
-  velocity_limit_rad_s: 0.5
-  stale_velocity_timeout_ms: 500
-  omitted_joints: retain_previous_setpoint
-  joint_limits_deg:
-    base_joint: [-185, 185]
-    shoulder_joint: [-5, 185]
-    elbow_joint: [-5, 275]
-    yaw_joint: [-95, 185]
-    pitch_joint: [-5, 215]
-    roll_joint: [-185, 185]
-purpose: Combined per-joint position targets and velocity setpoints for the mock arm driver.
+  position_names_and_values: equal_length
+  velocity_names_and_values: equal_length
+  empty_groups: allowed_if_other_group_nonempty
+  names: configured_joint_names_unique_across_both_groups
+  invalid_or_nonfinite_values: reject_entire_message
+  positions: radians; constrained_by_configured_joint_limits
+  velocities: radians_per_second; constrained_by_configured_joint_velocity_limits
+  omitted_joints: retain_previous_command
+  velocity_setpoints: refreshed_while_motion_is_requested; driver_watchdog_stops_stale_commands
+  producers: Rover_Core_manual_control_and_trajectory_execution
+purpose: Backend-neutral joint setpoints from Rover Control to the selected arm driver.
 ```
 
 Example message:
@@ -346,68 +340,43 @@ velocity_joint_names: [yaw_joint, pitch_joint]
 velocities: [0.2, 0.0]
 ```
 
-The Rover mock arm backend publishes trajectory position targets and manual or
-unlocked-wrist velocity setpoints together. The driver applies configured
-position and velocity limits and reports simulated positions on
-`/arm/telemetry/joint_states`. The real arm backend uses `/arm/direct_drive`
-and the gated trajectory action instead of this mock-driver command topic.
+The same command topic is used with the mock and real driver. Rover Core owns
+mode selection, joystick mapping, trajectory validation, and trajectory
+setpoint generation. The driver executes setpoints and publishes measured
+joint feedback separately on `/arm/telemetry/joint_states`.
 
-### Real arm direct-drive command
-
-```yaml
-topic: /arm/direct_drive
-type: chasmata_arm_real_driver/msg/DirectDrive
-publisher: Rover Control real arm backend
-subscriber: chasmata_arm_real_driver ArmHardwareInterface
-contract:
-  id: {type: uint32, meaning: configured_motor_CAN_ID}
-  mode: {type: uint8, enum: [CONTROLLER, POSITION, SPEED]}
-  value: {type: float64, unit: POSITION_degrees_or_SPEED_RPM}
-  request_id: {type: uint64}
-behavior:
-  publish_rate_hz: 20
-  speed_limit: configured_per_joint_max_velocity
-  position: shortest_turn_to_degrees_modulo_360
-  direct_position_may_cross_urdf_window: true
-  speed_timeout_ms: 250
-  position_timeout_ms: 500
-  request_id: speed_commands_acknowledged_in_arm_control_status
-purpose: Sends the real arm backend's per-motor manual command to the driver.
-```
-
-### Real arm control lease
-
-```yaml
-topic: /arm/control/lease
-type: std_msgs/msg/UInt64
-publisher: Rover Control real arm backend
-subscriber: chasmata_arm_real_driver ArmHardwareInterface
-contract:
-  data: {type: uint64, meaning: current_arm_ownership_token}
-behavior:
-  publish_while_arm_control_is_owned: true
-  driver_lease_timeout_ms: 500
-  expiry_after_recoverable_stop: revoke_ownership_without_latching
-  other_expiry: latch_inhibit_and_revoke_ownership
-purpose: Keeps the real arm driver's current Rover-owned control session active.
-```
-
-### Real arm driver status
+### Arm driver control status
 
 ```yaml
 topic: /arm/control/status
 type: shared_telemetry_interfaces/msg/ArmControlStatus
-publisher: chasmata_arm_real_driver ArmHardwareInterface
-subscriber: Rover Control real arm backend
-contract: ArmControlStatus message fields.
+publisher: Selected mock or real arm driver
+subscriber: Rover Control
+contract:
+  hardware_active: {type: bool}
+  estop_clear: {type: bool}
+  feedback_fresh: {type: bool}
+  motor_status_safe: {type: bool}
+  motion_inhibited: {type: bool}
+  controller_ready: {type: bool}
+  reason: {type: string}
+  control_fault_latched: {type: bool}
+  can_fault_latched: {type: bool}
+  encoder_fault_latched: {type: bool}
+  direct_ready: {type: bool}
+  joint_names: {type: string[]}
+  joint_can_ids: {type: uint32[]}
+  joint_max_velocity_rpm: {type: float64[]}
+  direct_request_ids: {type: uint64[], reserved: true}
+  control_owner: {type: uint8, reserved: true}
 behavior:
-  publish_each_control_cycle: true
   publish_on_state_change: true
-  used_for: [readiness, feedback_freshness, ownership_confirmation, command_acknowledgement]
-  direct_ready: hardware_ready_for_direct_control_even_if_encoder_position_is_unresolved
-  ownership_still_required_for_commands: true
-  controller_ready: requires_resolved_position_within_controller_window
-purpose: Reports whether the real arm driver is ready and which commands it accepted.
+  used_for: [hardware_readiness, feedback_freshness, safety_inhibition]
+  direct_ready: hardware_and_feedback_allow_joint_commands
+  controller_ready: direct_ready_and_position_feedback_within_controller_limits
+  ownership_handshake: none
+  command_acknowledgement: none
+purpose: Reports driver readiness, feedback health, and motion inhibition to Rover Control.
 ```
 
 ### Arm orientation lock
@@ -443,11 +412,10 @@ subscriber: Base-station MoveIt bridge
 contract:
   data: {type: uint8, enum: [0, 1, 2]}
 behavior:
-  values: {0: unavailable_or_handoff, 1: unlocked, 2: locked}
-  real_backend_publish_rate_hz: 10
-  mock_backend_publish: at_startup
+  values: {0: unavailable, 1: unlocked, 2: locked}
+  publish_on_startup: true
   qos: {reliability: reliable, durability: transient_local, depth: 1}
-purpose: Reports whether Rover has confirmed IK ownership in the requested orientation mode.
+purpose: Reports Rover Core's arm orientation mode for MoveIt coordination.
 ```
 
 ### MoveIt target pose
@@ -550,10 +518,27 @@ topic: /arm/telemetry/rover
 type: rover_arm_interfaces/msg/ArmTelemetry
 publisher: Selected mock or real arm driver
 subscriber: Rover Control
+contract:
+  stamp: {type: builtin_interfaces/Time, meaning: snapshot_time}
+  control_status: {type: shared_telemetry_interfaces/msg/ArmControlStatus}
+  control_status_valid: bool
+  control_status_age_ms: uint32
+  joint_commands: {type: sensor_msgs/msg/JointState, meaning: commanded_joint_positions}
+  joint_commands_valid: bool
+  joint_commands_age_ms: uint32
+  motor_status: {type: rover_arm_interfaces/msg/MotorStat1[]}
+  motor_detail: {type: rover_arm_interfaces/msg/MotorStat2[]}
+  motor_telemetry_valid: bool
+  motor_telemetry_age_ms: uint32
+  direct_commands: {type: rover_arm_interfaces/msg/ArmCommand[]}
+  direct_commands_valid: bool
+  direct_commands_age_ms: uint32
 behavior:
+  stamp: current_ros_time
   publish_rate_hz: 1
   publish_immediately_on_fault_or_safety_change: true
-  fields_include_validity_and_age: true
+  invalid_group: {valid: false, age_ms: 4294967295, values: not_used_as_measurements}
+  joint_positions_and_velocities: published_on_/arm/telemetry/joint_states
 purpose: Complete arm health telemetry for monitoring, ECAM inputs, and recovery.
 ```
 
@@ -564,11 +549,14 @@ topic: /arm/telemetry/gui
 type: rover_arm_interfaces/msg/ArmTelemetry
 publisher: Selected mock or real arm driver
 subscriber: GUI ARM detail page
-contract: Same aggregate payload as /arm/telemetry/rover.
+contract:
+  payload: same_as_/arm/telemetry/rover
+  snapshot_stamp: current_ros_time
+  each_group_has_validity_and_age: true
 behavior:
   publish_while_high_rate_enabled: true
   maximum_publish_rate_hz: 10
-  unavailable_fields: {valid: false, values: not_used_as_measurements}
+  invalid_group: {valid: false, age_ms: 4294967295, values: not_used_as_measurements}
 purpose: Provides detailed arm motor, command, and control telemetry on page demand.
 ```
 

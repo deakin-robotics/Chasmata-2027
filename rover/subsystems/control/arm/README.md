@@ -11,8 +11,7 @@ To assign the six motors, run `ros2 run chasmata_arm_real_driver configure_arm_m
 ```mermaid
 flowchart LR
     moveit["MoveIt 2 or trajectory client"]
-    control["Rover Control<br/>ownership and trajectory gate"]
-    trajectory["arm_real_controller<br/>JointTrajectoryController"]
+    control["Rover Core<br/>shared mode, lock, joystick, trajectory behavior"]
     estop[/"/estop<br/>live safety heartbeat"/]
 
     subgraph rover["Rover"]
@@ -25,16 +24,13 @@ flowchart LR
       states["/arm/telemetry/joint_states"]
       aggregate["/arm/telemetry/rover<br/>/arm/telemetry/gui"]
       status["/arm/control/status"]
-      cm --> trajectory
       cm --> broadcaster
-      trajectory -->|position commands| hw
-      control -->|direct commands and ownership| hw
+      control -->|/arm/driver/joint_commands| hw
       estop --> hw
       hw -->|/socketcan_bridge/tx| bridge
       bridge -->|CAN| motors
       motors -->|CAN status| bridge
       bridge -->|/socketcan_bridge/rx| hw
-      hw -->|position and velocity feedback| trajectory
       hw --> telemetry
       hw -->|joint state interfaces| broadcaster
       broadcaster --> states
@@ -42,7 +38,7 @@ flowchart LR
       hw --> status
     end
     moveit --> control
-    control -->|gated trajectory| trajectory
+    control -->|trajectory action result| moveit
     states --> moveit
 ```
 
@@ -101,12 +97,12 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](real/chasma
 
 | Interface | Type | Purpose |
 | --- | --- | --- |
-| `/arm/direct_drive` | `chasmata_arm_real_driver/msg/DirectDrive` | Per-joint shortest-turn position (degrees modulo 360) or speed (RPM), refreshed at least 10 Hz |
+| `/arm/driver/joint_commands` | `shared_arm_interfaces/msg/ArmJointCommand` | Joint position setpoints in radians and velocity setpoints in radians per second |
 | `/estop` | `std_msgs/msg/Bool` | Live stop state; clear heartbeat expires after 500 ms |
 | `/arm/rearm` | `std_srvs/srv/Trigger` | Explicit recovery after healthy feedback, live clear E-stop and stationary arm |
 | `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Physically confirm calibrated encoder turn after feedback loss |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Control gated trajectory action in radians |
-| `/arm_real_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Internal driver trajectory controller |
+| `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Core trajectory action; generated setpoints use the shared command topic |
 | `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz joint position and velocity feedback for Rover, GUI, and MoveIt |
 | `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate at 1 Hz and immediate fault/safety changes |
 | `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Detailed aggregate up to 10 Hz while the ARM detail page is open |
@@ -117,9 +113,9 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](real/chasma
 | `/mock/arm/set_fault` | `chasmata_arm_mock_driver/srv/SetFault` | Mock-only, hardware-free fault injection for ECAM testing |
 | `/socketcan_bridge/tx`, `/socketcan_bridge/rx` | `can_msgs/msg/Frame` | CAN transport to and from the bridge |
 
-The driver latches inhibition on E-stop assertion or heartbeat loss after the first clear heartbeat, ordinary ownership lease loss, and lifecycle shutdown or error. Feedback loss, reported motor faults, overspeed and CAN errors stop motion and allow a fresh command once the respective condition clears. If the ownership lease expires after a recoverable stop, the token is revoked without latching; Rover must acquire ownership again. An invalid controller target holds the last valid commanded position. A stop request cannot cross a disconnected CAN bus or guarantee torque after power loss. See the commissioning guide for recovery steps and physical stop requirements.
+The driver latches inhibition on E-stop assertion or heartbeat loss after the first clear heartbeat, and on lifecycle shutdown or error. Feedback loss, reported motor faults, overspeed and CAN errors stop motion and allow a fresh command once the respective condition clears. Rover Core owns mode and trajectory policy; the driver validates and executes setpoints. A stop request cannot cross a disconnected CAN bus or guarantee torque after power loss. See the commissioning guide for recovery steps and physical stop requirements.
 
-Direct drive can move beyond both software position windows. Trajectories still enforce their configured position bounds. Read the [direct-drive operating procedure](real/chasmata_arm_real_driver/README.md#streamed-direct-control) before operating the mechanism.
+Rover Core validates trajectory bounds. The driver independently applies configured joint limits and slew limits to every received position setpoint.
 
 An unresolved encoder position allows direct speed with fresh feedback and blocks position control for the affected joint. After encoder feedback is lost, the driver retains its prior turn reference and resumes tracking at the closest equivalent angle when feedback returns. The folded-pose confirmation service restores a calibrated turn reference after a physical check.
 

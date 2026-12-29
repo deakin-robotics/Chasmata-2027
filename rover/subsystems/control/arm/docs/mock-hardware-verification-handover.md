@@ -191,7 +191,7 @@ Recommended implementation:
 
 ### P1: Repair deterministic driver tests
 
-**Primary file:** [direct-drive tests](../real/chasmata_arm_real_driver/test/test_direct_drive.cpp).
+**Primary file:** [real driver joint-command tests](../real/chasmata_arm_real_driver/test/test_arm_joint_command.cpp).
 
 Separate status-request observations from motion-command observations by CAN command byte and joint ID. Drain the executor at explicit phase boundaries, or wait for the expected semantic event with a bounded deadline. Avoid fixing the assertion by merely changing `2` to `6`: that would retain the scheduling dependency and obscure what is actually being asserted.
 

@@ -10,17 +10,17 @@ backend confirms valid mode requests after the configured mock delay. C++ caller
 can inject another `DriveBackend` through `make_rover_node`; its mode result
 determines whether Rover Control confirms or rejects the pending request.
 
-Arm control uses an `arm_backend` launch parameter. It defaults to `mock`, which
-provides the simulated joint states and trajectory action. `arm_backend:=real`
-selects the real arm backend. Copy `config/arm_manual.example.yaml` and set
-six positive Manual speed limits in RPM, compatible with the commissioned arm
-profile; pass its path as `arm_manual_config:=<path>`. Manual is confirmed only
-after the driver accepts neutral direct commands for every configured joint.
-Position requires the active real arm trajectory controller and a verified
-ownership handoff. Rover Control gates `/arm_controller/follow_joint_trajectory`
-and forwards accepted goals to the driver's `arm_real_controller` action.
+Arm control uses one shared Rover Core behavior for both the mock and real
+drivers. Rover Core owns modes, orientation lock, joystick routing and
+trajectory handling. It sends joint position targets in radians and velocity
+setpoints in radians per second through `/arm/driver/joint_commands`. The
+selected driver executes those commands and reports joint feedback and health.
+Copy `config/arm_manual.example.yaml` to configure six positive Manual speed
+limits in radians per second, within the commissioned joint limits; pass its
+path as `arm_manual_config:=<path>`. The real driver launch starts the
+joint-state broadcaster; Rover Core hosts `/arm_controller/follow_joint_trajectory`.
 Use the GUI's Clear Faults button to rearm; mode selection remains a separate
-action. Development uses mock backends by default; production uses real ones.
+action. Development uses the mock driver by default; production uses the real one.
 
 For an isolated ROS-domain integration check with a simulated CAN bus and the
 real trajectory controller, source the workspace and run:
@@ -46,14 +46,12 @@ In `rover/subsystems/control/arm/real/config`, create these local, untracked fil
 - `arm_hardware.yaml`: copy `arm_hardware.example.yaml` and set the actual,
   already configured SocketCAN interface.
 - `arm_manual.yaml`: copy `rover/rover_core/config/arm_manual.example.yaml` and
-  set the six commissioned RPM limits.
+  set the six commissioned Manual speeds in radians per second.
 - `robot_arm.urdf` and `arm_controllers.yaml`: copy the arm driver's URDF and
-  controller YAML, then use the arm team's commissioned values. Motion is
-  disabled in the supplied URDF. Existing controller YAML copies must use
-  `arm_real_controller` for both controller entries. The supplied controller
-  profile uses a three-second goal-time tolerance and a 10 Hz joint-state
-  broadcaster `update_rate`; review existing local copies and update those
-  values without overwriting commissioned settings.
+  joint-state broadcaster YAML, then use the arm team's commissioned values.
+  Motion is disabled in the supplied URDF. The real driver does not start a
+  trajectory controller; Rover Core streams trajectory setpoints to the shared
+  driver command topic.
 
 For a first setup, run from the repository root, then edit the copied files:
 

@@ -17,9 +17,10 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 - Startup uses measured joint positions. It never commands an assumed zero or automatically homes the folded arm.
 - `/estop` must be continuously published by the safety authority, including `false` when clear. A clear state expires after 500 ms.
 - Initial startup requires 500 ms of healthy encoder and motor feedback, a live clear E-stop and stationary joints. A stop asserted before the first clear heartbeat blocks startup without requiring rearm.
-- `/arm/rearm` requires an enabled commissioning profile, a clear live E-stop, 500 ms of healthy feedback, stationary joints and no active trajectory.
-- Stream direct commands at least 10 Hz. Speed expires after 250 ms and position after 500 ms; expiry clears the direct commands and stops motion. Rover Control also refreshes a tokened ownership lease. Losing it for 500 ms latches an inhibit unless commands were already cleared by a recoverable stop, in which case ownership is revoked without a latch.
-- Rover Control requests a measured-position ownership handoff for normal mode changes. In unlocked Position, direct wrist commands may run alongside proximal trajectories; locked Position reserves all joints for trajectories.
+- Rover Core owns arm modes, orientation lock, joystick routing and trajectory validation/interpolation for both mock and real drivers.
+- `/arm/driver/joint_commands` is the driver's only motion command topic. It carries joint positions in radians and velocities in radians per second. The real driver validates each command against current feedback, motor safety and configured joint limits before execution.
+- Velocity commands expire after 250 ms and position commands after 500 ms. Missing feedback, motor faults, CAN errors, E-stop and overspeed stop motion. The driver reports health and measured joint feedback through the shared telemetry topics.
+- `/arm/rearm` requires an enabled commissioning profile, a clear live E-stop, 500 ms of healthy feedback and stationary joints.
 - Missing feedback, reported motor faults, CAN errors and overspeed stop commands. Fresh healthy feedback permits a new command. Wrapped-encoder turn tracking retains the previous reference and assumes the closest equivalent turn after a gap; physically verify it because the arm may have moved during that gap.
 - With a generated setup profile, `/arm/confirm_folded_pose` captures measured multi-turn counts for all joints at the supported folded pose with E-stop asserted. With a legacy profile it resolves ambiguous wrapped encoder turns.
 - `/arm/set_home` is removed. It previously reset local state without verifying a motor acknowledgement. Folded confirmation does not redefine the encoder origin.
@@ -29,24 +30,19 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 
 | Interface | Type | Purpose |
 | --- | --- | --- |
-| `/arm/direct_drive` | `chasmata_arm_real_driver/msg/DirectDrive` | Refreshed per-joint position in degrees or speed in RPM |
+| `/arm/driver/joint_commands` | `shared_arm_interfaces/msg/ArmJointCommand` | Joint position setpoints in radians and velocity setpoints in radians per second |
 | `/estop` | `std_msgs/msg/Bool` | Live stop-state heartbeat |
 | `/arm/rearm` | `std_srvs/srv/Trigger` | Deliberate recovery acknowledgement |
 | `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Confirm calibrated turn reference without motion |
-| `/arm_real_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Internal trajectory controller; Rover Control gates the public `/arm_controller/follow_joint_trajectory` action |
-| `/arm/control/handoff` | `chasmata_arm_real_driver/srv/ArmHandoff` | Verified, tokened joint ownership handoff |
-| `/arm/control/trajectory_gate` | `chasmata_arm_real_driver/srv/ArmTrajectoryGate` | Enable a newly accepted trajectory by goal UUID or inhibit it |
-| `/arm/control/lease` | `std_msgs/msg/UInt64` | Refresh the current ownership token |
+| `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Core trajectory interface; setpoints are streamed to the shared command topic |
 | `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz joint position and velocity feedback for Rover, GUI, and MoveIt |
 | `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate at 1 Hz and immediate fault/safety changes |
 | `/arm/telemetry/gui` | `rover_arm_interfaces/msg/ArmTelemetry` | Detailed driver aggregate up to 10 Hz while the arm detail page is open |
 | `/arm/driver/high_rate_enabled` | `std_msgs/msg/Bool` | Rover demand state for the detailed GUI aggregate |
-| `/arm/control/status` | `shared_telemetry_interfaces/msg/ArmControlStatus` | Readiness, configured joint IDs and speed limits, and accepted direct-command request IDs |
+| `/arm/control/status` | `shared_telemetry_interfaces/msg/ArmControlStatus` | Hardware readiness, E-stop, feedback freshness and motor safety |
 | `/motor_stat_1`, `/motor_stat_2` | `rover_arm_interfaces` telemetry | Per-motor encoder and controller status |
 
-`direct_ready` reports readiness for direct control separately from the trajectory-related `motion_inhibited` flag. The status arrays share joint order; direct request IDs are nonzero only while the corresponding accepted speed command is fresh.
-
-Direct modes: `CONTROLLER=0` releases direct control; `POSITION=1` commands the nearest equivalent angle in degrees modulo 360; `SPEED=2` commands speed in RPM. All configured joints must be healthy; a secured single-motor test requires a matching one-joint URDF and controller profile, rather than synthetic feedback for disconnected joints.
+All configured joints must report healthy feedback for motion. A secured single-motor test requires a matching one-joint URDF profile rather than synthetic feedback for disconnected joints.
 
 ## Container and build
 
@@ -150,9 +146,8 @@ cp "$(ros2 pkg prefix --share chasmata_arm_real_driver)/config/single_joint_benc
 
 Secure the motor/mechanism and provide an independent stop. Confirm its firmware, current limit and loss-of-CAN response. Inspect the measured encoder position before choosing a small permitted movement window around that position. Update **both** the joint `<limit lower/upper>` and command-interface `min/max` in the URDF. Do not home the motor to force it into the example window. Keep the test window narrower than one revolution to avoid an ambiguous turn reference.
 
-The driver launch now starts `arm_real_controller`; update both the controller-manager
-entry and the controller parameter section in any existing copied commissioning
-YAML that still uses `arm_controller`.
+The driver launch starts the joint-state broadcaster. Rover Core owns the public
+trajectory action and streams its resulting setpoints to the shared command topic.
 
 For another joint, change its CAN ID. If renaming the joint, change every occurrence in both files, including the `<joint_name>_can_id` hardware parameter and the YAML constraint key. Configure exactly the connected joint; the driver requires fresh feedback from every configured joint. No disconnected joints need synthetic feedback.
 
@@ -240,68 +235,33 @@ For an isolated mock test only, the arm launch accepts `bench_test:=true` to pub
 ros2 topic pub --rate 10 /estop std_msgs/msg/Bool '{data: false}'
 ```
 
-After a latched E-stop, ownership lease loss, or lifecycle shutdown, restore the clear heartbeat and healthy feedback for at least 500 ms, make the joints stationary and cancel any trajectory, then call:
+After a latched E-stop or lifecycle shutdown, restore the clear heartbeat and healthy feedback for at least 500 ms and make the joints stationary, then call:
 
 ```bash
 ros2 service call /arm/rearm std_srvs/srv/Trigger '{}'
 ```
 
-Require `success: true`. Rearm captures the measured pose and waits for a new command; it does not move the joint by itself. Successful rearm revokes previous ownership and its token; select a mode again before motion. On an initial healthy startup, rearm is not required.
+Require `success: true`. Rearm captures the measured pose and waits for a fresh Rover command; it does not move the joint by itself. On an initial healthy startup, rearm is not required.
 
 ## Command motion
 
-Choose either trajectories or direct control. The examples below are for the single-joint profile and require a calibrated, unobstructed movement path. Absolute targets are in the encoder's established coordinate frame, not relative offsets.
-
-### Small trajectory
-
-Start Rover Control with the real arm backend and a compatible Manual speed configuration. Once startup checks pass and any latched fault is rearmed, request Position and wait for confirmed Position. For the default example window, **only if the measured start is near 0 rad and the path to 0.02 rad is clear**, this requests a 0.02 rad target over two seconds:
-
-```bash
-ros2 action send_goal /arm_controller/follow_joint_trajectory \
-  control_msgs/action/FollowJointTrajectory \
-  '{trajectory: {joint_names: [base_joint], points: [{positions: [0.02], time_from_start: {sec: 2, nanosec: 0}}]}}' \
-  --feedback
-```
-
-Replace the target with a reviewed value near the measured position when using a different window. Trajectory positions use radians. For the full arm, supply all configured joint names and corresponding positions. Observe both the action result and `/arm/control/status`; successful submission alone does not prove physical completion.
-
-### Streamed direct control
-
-Direct control bypasses the trajectory action and selects a motor by CAN ID. Use it for a secured, closely observed bench check. Confirm motion is enabled in the matching profile, feedback and the live clear E-stop are healthy, and any latched fault has been rearmed. Stream commands at least 10 Hz. Rover can use direct wrist control during an unlocked trajectory.
-
-For a standalone secured driver test without Rover Control, start a lease publisher
-with a fresh nonzero token in a separate terminal, then acquire Manual ownership.
-Do not run a competing Rover Control publisher:
+Rover Core owns the public trajectory action and all mode, lock and joystick
+policy. Both mock and real drivers receive joint setpoints on the same command
+topic. For a secured standalone bench check with Rover Core stopped, the shared
+contract can be exercised directly:
 
 ```bash
-ros2 topic pub --rate 10 /arm/control/lease std_msgs/msg/UInt64 '{data: 42}'
-# In another terminal:
-ros2 service call /arm/control/handoff chasmata_arm_real_driver/srv/ArmHandoff '{mode: 1, request_id: 42}'
+ros2 topic pub --rate 20 /arm/driver/joint_commands shared_arm_interfaces/msg/ArmJointCommand \
+  '{velocity_joint_names: [base_joint], velocities: [0.01]}'
 ```
 
-Keep the lease publisher running throughout the test. If it expires after a
-recoverable stop, ownership is revoked and must be acquired again. Otherwise
-lease expiry latches the arm unless accepted direct commands refresh it.
-
-`mode: 2` commands speed in RPM. This example streams `0.1 RPM` to CAN ID `1` (`base_joint` in the supplied bench profile):
-
-```bash
-ros2 topic pub --rate 10 /arm/direct_drive chasmata_arm_real_driver/msg/DirectDrive \
-  '{id: 1, mode: 2, value: 0.1, request_id: 42}'
-```
-
-Here `0.1 RPM` is approximately `0.01047 rad/s`. A speed command continues moving until stopped, timed out or limited by the configured joint velocity. Monitor the bench window and stop promptly.
-
-`mode: 1` commands an **absolute position in degrees**. It does not mean “move this many degrees from the current position.” This streams a target of one degree for CAN ID 1:
-
-```bash
-ros2 topic pub --rate 10 /arm/direct_drive chasmata_arm_real_driver/msg/DirectDrive \
-  '{id: 1, mode: 1, value: 1.0, request_id: 42}'
-```
-
-Direct position takes the shortest turn to the equivalent target and can move beyond the URDF position window. Direct speed can also cross that window. Trajectories remain restricted to their configured controller range. Direct position and speed need continued streaming; `mode: 0` clears direct control without latching a fault.
-
-After a direct publisher stops, the driver clears direct commands after 250 ms for speed or 500 ms for position. A fresh command can resume direct control while ownership remains valid. After a recoverable stop, an expired ownership lease revokes the token; acquire ownership again before sending a fresh command. For an operator stop use the live E-stop authority and independent stop as appropriate.
+Velocity values are radians per second. Absolute position values are radians
+and use `position_joint_names` with `positions`. Confirm motion is enabled in
+the local profile, feedback and the live clear E-stop are healthy, and any
+latched fault has been rearmed. The driver validates joint names, values,
+configured limits, feedback freshness and motor safety. Velocity and position
+commands expire after 250 ms and 500 ms respectively. Use the live E-stop
+authority and independent stop as needed.
 
 ### Inspect raw CAN traffic
 
@@ -311,7 +271,7 @@ On the host or in the privileged testing container, monitor the verified CAN int
 candump -tz can1
 ```
 
-Arm requests use each motor's CAN ID (`0x01`–`0x06`) and status request bytes `A4` and `AE`. Replies should arrive from the corresponding motor IDs. Inspect raw traffic while observing `/arm/control/status` and `/motor_stat_1`, `/motor_stat_2`; use decoded driver telemetry to interpret values. Raw traffic inspection is read-only. Do not inject CAN frames with `cansend` while the driver or another controller is active, since that bypasses its limits, command lease and fault handling.
+Arm requests use each motor's CAN ID (`0x01`–`0x06`) and status request bytes `A4` and `AE`. Replies should arrive from the corresponding motor IDs. Inspect raw traffic while observing `/arm/control/status` and `/motor_stat_1`, `/motor_stat_2`; use decoded driver telemetry to interpret values. Raw traffic inspection is read-only. Do not inject CAN frames with `cansend` while the driver or Rover Core is active, since that bypasses its limits and fault handling.
 
 ### Encoder startup ambiguity
 
@@ -321,9 +281,9 @@ After feedback is lost for more than 250 ms, the driver stops commands. The lega
 
 ### Fault and stop behavior
 
-A stop asserted after the first clear E-stop heartbeat, an expired clear heartbeat, an ordinary ownership lease expiry, and lifecycle deactivation or error latch an inhibit. Lease expiry after a recoverable stop revokes ownership without latching. An E-stop already asserted before the first clear heartbeat blocks startup. Rearm is required after a latched fault.
+A stop asserted after the first clear E-stop heartbeat, an expired clear heartbeat, and lifecycle deactivation or error latch an inhibit. An E-stop already asserted before the first clear heartbeat blocks startup. Rearm is required after a latched fault.
 
-Feedback or motor-status loss, a reported motor fault, a CAN error, and overspeed clear motion commands without latching. Fresh healthy feedback permits a new command. Invalid encoder frames are discarded; feedback then times out if valid frames do not return. Invalid trajectory targets hold the last valid position until the goal ends. Faults and status are reported through `/arm/control/status`, ECAM and driver telemetry. Brief transient ECAM alerts remain visible briefly after recovery so the reporter can publish them. A stop request cannot reach a motor over a failed CAN link or guarantee support after power loss; provide independent support and stopping arrangements.
+Feedback or motor-status loss, a reported motor fault, a CAN error, and overspeed clear motion commands without latching. Fresh healthy feedback permits a new command. Invalid encoder frames are discarded; feedback then times out if valid frames do not return. Rover Core validates trajectories before streaming their setpoints. Faults and status are reported through `/arm/control/status`, ECAM and driver telemetry. Brief transient ECAM alerts remain visible briefly after recovery so the reporter can publish them. A stop request cannot reach a motor over a failed CAN link or guarantee support after power loss; provide independent support and stopping arrangements.
 
 ## Stop, faults and recovery
 
@@ -335,7 +295,7 @@ ros2 topic pub --rate 10 /estop std_msgs/msg/Bool '{data: true}'
 
 Never leave competing clear/asserted publishers running. After the first clear heartbeat, missing authority for 500 ms latches inhibition. A host stop request cannot cross a disconnected CAN bus or maintain torque through power loss; support a gravity-loaded mechanism throughout commissioning.
 
-On a fault, stop command publishers, cancel outstanding trajectories through their action client, support the mechanism and inspect the reported reason. Fix the actual fault and verify position against a physical reference. Restore fresh feedback and the actual clear heartbeat, wait for a stationary joint and healthy dwell, then rearm if the fault is latched and issue a new command. Reconnection never resumes old motion. Motor fault clearing must follow the verified controller procedure; the driver does not clear faults automatically.
+On a fault, stop command publishers, cancel outstanding trajectories through Rover Core's action client, support the mechanism and inspect the reported reason. Fix the actual fault and verify position against a physical reference. Restore fresh feedback and the actual clear heartbeat, wait for a stationary joint and healthy dwell, then rearm if the fault is latched and issue a new command. Reconnection never resumes old motion. Motor fault clearing must follow the verified controller procedure; the driver does not clear faults automatically.
 
 After feedback loss the driver retains turn references; physically check the actual turn before relying on it. For an ambiguous folded pose, configure measured `<joint_name>_folded_reference_rad` values as described in the commissioning guide. With the arm physically confirmed at that supported pose, E-stop asserted, fresh stationary feedback and no active trajectory:
 

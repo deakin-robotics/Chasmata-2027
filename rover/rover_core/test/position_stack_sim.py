@@ -40,7 +40,7 @@ class SimulatedArm(Node):
         self.unexpected_locked_wrist_motion = False
         self.fma = None
         self.status = None
-        self.ownership = 0
+        self.position_mode = 0
         self.rx = self.create_publisher(Frame, '/socketcan_bridge/rx', 100)
         self.estop = self.create_publisher(Bool, '/estop', 10)
         self.joy = self.create_publisher(Joy, '/arm/control/joy', 10)
@@ -49,7 +49,7 @@ class SimulatedArm(Node):
         self.create_subscription(Frame, '/socketcan_bridge/tx', self.on_tx, 100)
         self.create_subscription(FmaState, '/fma/state', self.on_fma, 10)
         self.create_subscription(ArmControlStatus, '/arm/control/status', self.on_status, 10)
-        self.create_subscription(UInt8, '/arm/ik/position_mode', self.on_ownership, 10)
+        self.create_subscription(UInt8, '/arm/ik/position_mode', self.on_position_mode, 10)
         self.rearm = self.create_client(Trigger, '/arm/rearm')
         self.action = ActionClient(self, FollowJointTrajectory, '/arm_controller/follow_joint_trajectory')
         self.create_timer(0.02, self.publish_feedback)
@@ -61,8 +61,8 @@ class SimulatedArm(Node):
     def on_status(self, msg):
         self.status = msg
 
-    def on_ownership(self, msg):
-        self.ownership = msg.data
+    def on_position_mode(self, msg):
+        self.position_mode = msg.data
 
     @property
     def count(self):
@@ -84,9 +84,9 @@ class SimulatedArm(Node):
             if joint == 1 and self.speeds[joint]:
                 self.observed_motion = True
             if joint == 4 and self.speeds[joint] and self.status:
-                if self.status.control_owner == 3 and not self.status.motion_inhibited:
+                if self.position_mode == 1 and not self.status.motion_inhibited:
                     self.observed_wrist_during_trajectory = True
-                if self.status.control_owner == 2:
+                if self.position_mode == 2:
                     self.unexpected_locked_wrist_motion = True
 
     def publish_feedback(self):
@@ -138,7 +138,7 @@ def main():
             ], stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
             children.append(subprocess.Popen([
                 'ros2', 'run', 'rover', 'rover', '--ros-args', '-p', 'arm_backend:=real',
-                '-p', 'arm_manual_speed_rpm:=[0.1,0.1,0.1,0.1,0.1,0.1]',
+                '-p', 'arm_manual_speed_rad_s:=[0.1,0.1,0.1,0.1,0.1,0.1]',
             ], stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
             node.wait(lambda: node.status is not None and node.status.hardware_active and
                       node.status.feedback_fresh and node.status.motor_status_safe and node.status.estop_clear and
@@ -160,14 +160,14 @@ def main():
             message.data = 'POSITION'; node.mode.publish(message)
             node.wait(lambda: node.fma is not None and node.fma.arm.confirmed == 'POSITION', 8, 'Position confirmation')
             node.wait(node.action.server_is_ready, 5, 'trajectory gateway')
-            node.wait(lambda: node.ownership == 1, 3, 'unlocked Position ownership')
+            node.wait(lambda: node.position_mode == 1, 3, 'unlocked Position mode')
             for number in range(2):
                 if number == 1:
                     if full:
                         node.joy_wrist = 0.0
                         node.wait(lambda: node.speeds[4] == 0, 3, 'wrist neutral')
                     locked = Bool(); locked.data = True; node.lock.publish(locked)
-                    node.wait(lambda: node.ownership == 2, 5, 'locked Position handoff')
+                    node.wait(lambda: node.position_mode == 2, 5, 'locked Position mode')
                     if full: node.joy_wrist = 0.5
                 elif full:
                     node.joy_wrist = 0.5
@@ -194,7 +194,7 @@ def main():
             node.wait(lambda: node.fma is not None and node.fma.arm.confirmed == 'MANUAL', 8, 'return to Manual')
             message.data = 'POSITION'; node.mode.publish(message)
             node.wait(lambda: node.fma is not None and node.fma.arm.confirmed == 'POSITION', 8, 'second Position confirmation')
-            node.wait(lambda: node.ownership == 2, 3, 'locked watchdog ownership')
+            node.wait(lambda: node.position_mode == 2, 3, 'locked watchdog Position mode')
             goal = FollowJointTrajectory.Goal()
             names = ['base_joint', 'shoulder_joint', 'elbow_joint', 'yaw_joint', 'pitch_joint', 'roll_joint']
             goal.trajectory.joint_names = names if full else names[:1]
@@ -207,10 +207,10 @@ def main():
             assert pending.result().accepted, 'watchdog trajectory rejected'
             node.wait(lambda: node.status is not None and not node.status.motion_inhibited, 5, 'watchdog trajectory gate')
             os.killpg(children[1].pid, signal.SIGTERM)
-            node.wait(lambda: node.status is not None and node.status.control_owner == 0 and
-                      'ownership lease expired' in node.status.reason, 5, 'lost Rover Control inhibition')
+            node.wait(lambda: node.status is not None and node.status.motion_inhibited, 5,
+                      'lost Rover command stream inhibition')
             node.wait(lambda: node.speed == 0, 2, 'stop after lost Rover Control')
-            print(f'PASS: {len(node.counts)}-joint real controller, simulated CAN, locked/unlocked transitions, trajectories and Rover Control loss')
+            print(f'PASS: {len(node.counts)}-joint real driver, simulated CAN, locked/unlocked transitions, trajectories and command-stream loss')
         except BaseException:
             log.flush(); print((root / 'process.log').read_text()); raise
         finally:

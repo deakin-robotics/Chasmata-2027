@@ -53,12 +53,6 @@ def launch_stack(context):
             executable='spawner',
             arguments=['joint_state_broadcaster'],
         ),
-        # Spawn arm controller
-        Node(
-            package='controller_manager',
-            executable='spawner',
-            arguments=['arm_real_controller'],
-        ),
     ]
 
 
