@@ -45,7 +45,7 @@ namespace rover
 class RoverNode : public rclcpp::Node
 {
 public:
-  explicit RoverNode(std::unique_ptr<DriveBackend> drive_backend, const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
+  RoverNode(const rclcpp::NodeOptions & options, RoverBackendFactories factories);
   ~RoverNode() override;
 
 private:

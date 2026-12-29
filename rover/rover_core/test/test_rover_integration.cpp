@@ -239,14 +239,96 @@ public:
   size_t joy_count{0};
 };
 
+class TestArmBackend : public rover::ArmBackend
+{
+public:
+  void request_mode(const std::string & mode) override { requested = mode; }
+  void cancel_mode_request() override {}
+  std::optional<bool> take_mode_result() override { return requested.empty() ? std::nullopt : std::optional<bool>(true); }
+  void tick() override {}
+  void on_joy(const sensor_msgs::msg::Joy &) override { ++joy_count; }
+  std::string requested;
+  size_t joy_count{0};
+};
+
+TEST_F(RoverIntegrationTest, InjectedFactoriesReceiveOverridesAndRejectMissingDependencies)
+{
+  auto factories = rover::production_backend_factories();
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({rclcpp::Parameter("drive_backend", "custom-drive"),
+    rclcpp::Parameter("arm_backend", "custom-arm"), rclcpp::Parameter("mode_ack_delay_ms", 250.0)});
+  bool drive_called = false, arm_called = false;
+  factories.drive = [&](rclcpp::Node &, const rover::DriveBackendConfig & config) -> rover::CreatedBackend<rover::DriveBackend> {
+    drive_called = true;
+    EXPECT_EQ(config.selection, "custom-drive");
+    EXPECT_DOUBLE_EQ(config.ack_delay_seconds, 0.25);
+    return {std::make_unique<TestDriveBackend>(), {false, false}};
+  };
+  factories.arm = [&](rclcpp::Node &, const rover::ArmBackendConfig & config) -> rover::CreatedBackend<rover::ArmBackend> {
+    arm_called = true;
+    EXPECT_EQ(config.selection, "custom-arm");
+    EXPECT_DOUBLE_EQ(config.ack_delay_seconds, 0.25);
+    return {std::make_unique<TestArmBackend>(), {false, false}};
+  };
+  auto node = rover::make_rover_node(options, factories);
+  EXPECT_TRUE(drive_called);
+  EXPECT_TRUE(arm_called);
+  node.reset();
+  auto missing = factories;
+  missing.arm = {};
+  EXPECT_THROW(rover::make_rover_node(options, missing), std::invalid_argument);
+  missing = factories;
+  missing.drive = [](rclcpp::Node &, const rover::DriveBackendConfig &) -> rover::CreatedBackend<rover::DriveBackend> {
+    return {nullptr, {false, false}};
+  };
+  EXPECT_THROW(rover::make_rover_node(options, missing), std::invalid_argument);
+  missing = factories;
+  missing.arm = [](rclcpp::Node &, const rover::ArmBackendConfig &) -> rover::CreatedBackend<rover::ArmBackend> {
+    return {nullptr, {false, false}};
+  };
+  EXPECT_THROW(rover::make_rover_node(options, missing), std::invalid_argument);
+}
+
+TEST_F(RoverIntegrationTest, InjectedArmAndDriveReceiveRequestsAndJoy)
+{
+  executor_.remove_node(rover_);
+  rover_.reset();
+  auto factories = rover::production_backend_factories();
+  TestDriveBackend * drive = nullptr;
+  TestArmBackend * arm = nullptr;
+  factories.drive = [&](rclcpp::Node &, const rover::DriveBackendConfig &) -> rover::CreatedBackend<rover::DriveBackend> {
+    auto backend = std::make_unique<TestDriveBackend>(); drive = backend.get();
+    return {std::move(backend), {false, false}};
+  };
+  factories.arm = [&](rclcpp::Node &, const rover::ArmBackendConfig &) -> rover::CreatedBackend<rover::ArmBackend> {
+    auto backend = std::make_unique<TestArmBackend>(); arm = backend.get();
+    return {std::move(backend), {false, false}};
+  };
+  rover_ = rover::make_rover_node(rclcpp::NodeOptions{}, std::move(factories));
+  executor_.add_node(rover_);
+  ASSERT_TRUE(wait_for([&] { return arm_mode_publisher_->get_subscription_count() > 0 &&
+    drive_mode_publisher_->get_subscription_count() > 0; }, 2s));
+  std_msgs::msg::String request; request.data = "MANUAL";
+  arm_mode_publisher_->publish(request); drive_mode_publisher_->publish(request);
+  sensor_msgs::msg::Joy arm_joy; arm_joy.axes.assign(10, 0.0F);
+  sensor_msgs::msg::Joy drive_joy; drive_joy.axes.assign(6, 0.0F);
+  joy_publisher_->publish(arm_joy); drive_joy_publisher_->publish(drive_joy);
+  EXPECT_TRUE(wait_for([&] { return arm->requested == "MANUAL" && drive->requested == "MANUAL" &&
+    arm->joy_count > 0 && drive->joy_count > 0; }, 2s));
+}
+
 class InjectedDriveIntegrationTest : public RoverIntegrationTest
 {
 protected:
   std::shared_ptr<rclcpp::Node> make_rover() override
   {
-    auto backend = std::make_unique<TestDriveBackend>();
-    drive_ = backend.get();
-    return rover::make_rover_node(std::move(backend));
+    auto factories = rover::production_backend_factories();
+    factories.drive = [this](rclcpp::Node &, const rover::DriveBackendConfig &) -> rover::CreatedBackend<rover::DriveBackend> {
+      auto backend = std::make_unique<TestDriveBackend>();
+      drive_ = backend.get();
+      return {std::move(backend), {true, false}};
+    };
+    return rover::make_rover_node(rclcpp::NodeOptions{}, std::move(factories));
   }
   TestDriveBackend * drive_{};
 };

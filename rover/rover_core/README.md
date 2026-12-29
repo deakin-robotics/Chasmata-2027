@@ -6,9 +6,10 @@ also launches Rover ECAM aggregation and ROSbridge. Mock backends provide
 simulation for GUI development; real backends connect to the subsystem drivers.
 
 Drive mode requests and validated joystick input use a drive backend. The default
-backend confirms valid mode requests after the configured mock delay. C++ callers
-can inject another `DriveBackend` through `make_rover_node`; its mode result
-determines whether Rover Control confirms or rejects the pending request.
+backend confirms valid mode requests after the configured mock delay. C++ callers can supply arm and drive factories through `make_rover_node`. Each
+factory receives the Rover node and subsystem configuration, then returns an
+owned backend and its telemetry settings. `production_backend_factories()`
+provides the normal selections and can be customized for individual subsystems.
 
 Arm control uses one shared Rover Core behavior for both the mock and real
 drivers. Rover Core owns modes, orientation lock, joystick routing and

@@ -1,38 +1,9 @@
 #include "rover_node_impl.hpp"
-#include "../drive/mock_drive_backend.hpp"
-#include "../drive/real_drive_backend.hpp"
-#include "../arm/mock_arm_backend.hpp"
-#include "../arm/real_arm_backend.hpp"
 
 namespace rover
 {
-class DisabledDriveBackend final : public DriveBackend
-{
-public:
-  void request_mode(const std::string &) override { result_ = false; }
-  void cancel_mode_request() override { result_.reset(); }
-  std::optional<bool> take_mode_result() override { auto result = result_; result_.reset(); return result; }
-  bool confirmed_mode_valid() const override { return false; }
-  void on_joy(const sensor_msgs::msg::Joy &) override {}
-private:
-  std::optional<bool> result_;
-};
-
-// A disabled arm exposes no arm endpoints or simulated state.
-class DisabledArmBackend final : public ArmBackend
-{
-public:
-  void request_mode(const std::string &) override { result_ = false; }
-  void cancel_mode_request() override { result_.reset(); }
-  std::optional<bool> take_mode_result() override { auto result = result_; result_.reset(); return result; }
-  void tick() override {}
-  bool confirmed_mode_valid() const override { return false; }
-private:
-  std::optional<bool> result_;
-};
-
-RoverNode::RoverNode(std::unique_ptr<DriveBackend> drive_backend, const rclcpp::NodeOptions & options)
-: Node("rover", options), drive_backend_(std::move(drive_backend))
+RoverNode::RoverNode(const rclcpp::NodeOptions & options, RoverBackendFactories factories)
+: Node("rover", options)
 {
   declare_parameter<double>("publish_rate_hz", 10.0);
   declare_parameter<double>("mode_ack_delay_ms", 150.0);
@@ -43,29 +14,20 @@ RoverNode::RoverNode(std::unique_ptr<DriveBackend> drive_backend, const rclcpp::
   declare_parameter<double>("drive_wheel_separation", 0.0);
   const auto rate = std::max(get_parameter("publish_rate_hz").as_double(), 1.0);
   ack_delay_ = std::max(get_parameter("mode_ack_delay_ms").as_double() / 1000.0, 0.0);
-  if (!drive_backend_) {
-    const auto backend = get_parameter("drive_backend").as_string();
-    if (backend == "mock") {
-      const auto configured_speed = get_parameter("drive_max_wheel_speed").as_double();
-      drive_backend_ = std::make_unique<MockDriveBackend>(*this, ack_delay_, std::isfinite(configured_speed) && configured_speed > 0.0 ? configured_speed : 1.0);
-    }
-    else if (backend == "real") drive_backend_ = std::make_unique<RealDriveBackend>(*this, get_parameter("drive_max_wheel_speed").as_double(),
-      get_parameter("drive_wheel_radius").as_double(), get_parameter("drive_wheel_separation").as_double());
-    else if (backend == "disabled") drive_backend_ = std::make_unique<DisabledDriveBackend>();
-    else throw std::invalid_argument("drive_backend must be mock, real or disabled");
-  }
-
-  const auto arm_backend = get_parameter("arm_backend").as_string();
-  if (arm_backend == "mock" || arm_backend == "real")
-    arm_backend_ = std::make_unique<ArmControlBackend>(*this, ack_delay_);
-  else if (arm_backend == "disabled") arm_backend_ = std::make_unique<DisabledArmBackend>();
-  else throw std::invalid_argument("arm_backend must be mock, real or disabled");
-
-  const auto drive_telemetry_backend = get_parameter("drive_backend").as_string();
-
+  if (!factories.drive || !factories.arm) throw std::invalid_argument("both backend factories are required");
+  DriveBackendConfig drive_config{get_parameter("drive_backend").as_string(), ack_delay_,
+    get_parameter("drive_max_wheel_speed").as_double(), get_parameter("drive_wheel_radius").as_double(),
+    get_parameter("drive_wheel_separation").as_double()};
+  ArmBackendConfig arm_config{get_parameter("arm_backend").as_string(), ack_delay_};
+  auto drive = factories.drive(*this, drive_config);
+  if (!drive.instance) throw std::invalid_argument("drive factory returned a null backend");
+  drive_backend_ = std::move(drive.instance);
+  auto arm = factories.arm(*this, arm_config);
+  if (!arm.instance) throw std::invalid_argument("arm factory returned a null backend");
+  arm_backend_ = std::move(arm.instance);
   fault_monitor_ = std::make_unique<telemetry::FaultMonitor>(*this,
-    arm_backend != "disabled", drive_telemetry_backend != "disabled", arm_backend == "real",
-    drive_telemetry_backend == "real");
+    arm.telemetry.enabled, drive.telemetry.enabled, arm.telemetry.real_hardware,
+    drive.telemetry.real_hardware);
   recovery_snapshot_ = std::make_unique<telemetry::RecoverySnapshot>(*this);
   drive_live_demand_ = std::make_unique<telemetry::LiveDemand>(*this,
     "/drivetrain/telemetry/high_rate_request", "/drivetrain/driver/high_rate_enabled");
@@ -136,17 +98,17 @@ void RoverNode::publish_heartbeat() { heartbeat_publisher_->publish(std_msgs::ms
 
 std::shared_ptr<rclcpp::Node> rover::make_rover_node()
 {
-  return std::make_shared<RoverNode>(nullptr);
+  return make_rover_node(rclcpp::NodeOptions{});
 }
 
 std::shared_ptr<rclcpp::Node> rover::make_rover_node(const rclcpp::NodeOptions & options)
 {
-  return std::make_shared<RoverNode>(nullptr, options);
+  return make_rover_node(options, production_backend_factories());
 }
 
-std::shared_ptr<rclcpp::Node> rover::make_rover_node(std::unique_ptr<DriveBackend> drive_backend)
+std::shared_ptr<rclcpp::Node> rover::make_rover_node(const rclcpp::NodeOptions & options, RoverBackendFactories factories)
 {
-  return std::make_shared<RoverNode>(std::move(drive_backend));
+  return std::make_shared<RoverNode>(options, std::move(factories));
 }
 
 void rover::RoverNode::on_drive_joy(const sensor_msgs::msg::Joy & message)

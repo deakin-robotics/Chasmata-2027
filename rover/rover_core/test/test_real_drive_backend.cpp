@@ -131,7 +131,11 @@ TEST_F(RealDriveTest, RequiresWheelSpeedLimit)
 // FMA confirms real Manual only after the controller handoff and retains it on rejection.
 TEST_F(RealDriveTest, RoverFmaReflectsRealBackendHandoff)
 {
-  auto node = rover::make_rover_node(std::move(backend_));
+  auto factories = rover::production_backend_factories();
+  factories.drive = [this](rclcpp::Node &, const rover::DriveBackendConfig &) -> rover::CreatedBackend<rover::DriveBackend> {
+    return {std::move(backend_), {true, false}};
+  };
+  auto node = rover::make_rover_node(rclcpp::NodeOptions{}, std::move(factories));
   executor_.add_node(node);
   auto publisher = driver_->create_publisher<std_msgs::msg::String>("/fma/drive/request", 10);
   shared_telemetry_interfaces::msg::FmaState latest;
@@ -290,7 +294,11 @@ TEST_F(RealDriveTest, PausesInputDuringControllerSwitch)
 // An inactive drivetrain clears FMA confirmation, blocks input and can recover on a later request.
 TEST_F(RealDriveTest, ClearsConfirmationWhenHardwareIsInactiveAndRecovers)
 {
-  auto node = rover::make_rover_node(std::move(backend_));
+  auto factories = rover::production_backend_factories();
+  factories.drive = [this](rclcpp::Node &, const rover::DriveBackendConfig &) -> rover::CreatedBackend<rover::DriveBackend> {
+    return {std::move(backend_), {true, false}};
+  };
+  auto node = rover::make_rover_node(rclcpp::NodeOptions{}, std::move(factories));
   executor_.add_node(node);
   auto modes = driver_->create_publisher<std_msgs::msg::String>("/fma/drive/request", 10);
   auto joy = driver_->create_publisher<sensor_msgs::msg::Joy>("/drivetrain/control/joy", 10);
