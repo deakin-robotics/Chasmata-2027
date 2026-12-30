@@ -124,12 +124,6 @@
             <param name="yaw_joint_can_id">0x04</param>
             <param name="pitch_joint_can_id">0x05</param>
             <param name="roll_joint_can_id">0x06</param>
-            <param name="base_joint_motor_turns_per_joint_turn">-36.0</param>
-            <param name="shoulder_joint_motor_turns_per_joint_turn">48.0</param>
-            <param name="elbow_joint_motor_turns_per_joint_turn">48.0</param>
-            <param name="yaw_joint_motor_turns_per_joint_turn">10.0</param>
-            <param name="pitch_joint_motor_turns_per_joint_turn">36.0</param>
-            <param name="roll_joint_motor_turns_per_joint_turn">10.0</param>
         </hardware>
         <joint name="base_joint">
             <command_interface name="position">

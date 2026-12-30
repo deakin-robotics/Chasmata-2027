@@ -1023,6 +1023,13 @@ void ArmHardwareInterface::command_callback(
     found->last_direct_command = now;
     found->direct_request_id = 0;
   }
+  for (auto &joint : joints_) {
+    if (received_names.count(joint.name) == 0 &&
+        joint.direct_mode == DirectDrive::CONTROLLER) {
+      joint.position_command = joint.position;
+      joint.last_position_command = joint.position;
+    }
+  }
   hold_trajectory_ = false;
   motion_inhibited_ = false;
 }
@@ -1070,6 +1077,7 @@ void ArmHardwareInterface::stop_commands() {
     joint.direct_value = 0.0;
     joint.direct_request_id = 0;
     joint.estop_hold_position = joint.position;
+    joint.position_command = joint.position;
     joint.last_position_command = joint.position;
   }
 }

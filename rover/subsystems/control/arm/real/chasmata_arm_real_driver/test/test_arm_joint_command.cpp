@@ -214,6 +214,27 @@ TEST_F(ArmCommandTest, EStopStillInhibitsSharedTopicCommands) {
   EXPECT_TRUE(status.motion_inhibited);
 }
 
+TEST_F(ArmCommandTest, PartialCommandHoldsUncommandedJointAtMeasuredPosition) {
+  // Move joint_1 encoder away from its startup angle (0x0518).
+  encoder_count = 0x0100;
+  run(80ms);
+  const double moved_angle_rad = (static_cast<double>(encoder_count) / 16384.0) * 2.0 * M_PI;
+  const int32_t expected_counts = static_cast<int32_t>(
+      static_cast<float>(moved_angle_rad * 180.0 / M_PI) / 360.0f * 16384.0f);
+
+  // Command only joint_2; joint_1 must hold its current angle, not revert to startup.
+  shared_arm_interfaces::msg::ArmJointCommand position;
+  position.position_joint_names = {"joint_2"};
+  position.positions = {0.5};
+  commands->publish(position);
+  run(100ms);
+
+  const auto hold_frame = latest(1, 0xC2);
+  ASSERT_EQ(hold_frame.id, 1u);
+  EXPECT_EQ(hold_frame.data[0], 0xC2);
+  EXPECT_NEAR(speed_value(hold_frame), expected_counts, 2);
+}
+
 TEST_F(ArmCommandTest, NoLongerExposesLegacyServices) {
   const auto services = hardware.node->get_service_names_and_types();
   EXPECT_EQ(services.count("/arm/control/handoff"), 0u);
