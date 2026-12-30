@@ -137,8 +137,7 @@ def main():
         urdf = (share / ('urdf/robot_arm.urdf' if full else 'urdf/single_joint_bench.urdf')).read_text()
         config = share / ('config/arm_config.yaml' if full else 'config/single_joint_bench_controllers.yaml')
         profile = root / 'sim.urdf'
-        profile.write_text(urdf.replace('<param name="motion_enabled">false</param>',
-                                        '<param name="motion_enabled">true</param>'))
+        profile.write_text(urdf)
         driver_config = root / 'arm_config.yaml'
         original_config = config.read_text()
         assert 'speed_limit_margin_rad: 0.02' in original_config, 'default margin missing from arm configuration'

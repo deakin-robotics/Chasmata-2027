@@ -17,7 +17,6 @@
   <ros2_control name="ArmBench" type="system">
     <hardware>
       <plugin>chasmata_arm_real_driver/ArmHardwareInterface</plugin>
-      <param name="motion_enabled">false</param>
       <!-- Transport must be started separately on the verified interface. -->
       <param name="can_interface">can1</param>
       <param name="base_joint_can_id">0x01</param>

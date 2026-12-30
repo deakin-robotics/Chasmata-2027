@@ -38,7 +38,7 @@ protected:
     executor.add_node(hardware.node);
     params.hardware_info.name = "test_arm";
     params.hardware_info.type = "system";
-    params.hardware_info.hardware_parameters = {{"can_interface", "can0"}, {"motion_enabled", "true"}};
+    params.hardware_info.hardware_parameters = {{"can_interface", "can0"}};
     params.hardware_info.original_xml =
       R"(<robot name="arm"><link name="a"/><link name="b"/><link name="c"/>
       <joint name="joint_1" type="revolute"><parent link="a"/><child link="b"/><limit lower="-1.0" upper="1.0" effort="1" velocity="1"/></joint>
@@ -48,7 +48,6 @@ protected:
       joint.name = "joint_" + std::to_string(id);
       params.hardware_info.joints.push_back(joint);
       params.hardware_info.hardware_parameters[joint.name + "_can_id"] = std::to_string(id);
-      params.hardware_info.hardware_parameters[joint.name + "_folded_reference_rad"] = "0.0";
     }
     ASSERT_EQ(hardware.on_init(params), hardware_interface::CallbackReturn::SUCCESS);
     ASSERT_EQ(hardware.on_configure(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::SUCCESS);
@@ -215,9 +214,125 @@ TEST_F(ArmCommandTest, EStopStillInhibitsSharedTopicCommands) {
   EXPECT_TRUE(status.motion_inhibited);
 }
 
-TEST_F(ArmCommandTest, NoLongerExposesHandoffOrTrajectoryGateServices) {
+TEST_F(ArmCommandTest, NoLongerExposesLegacyServices) {
   const auto services = hardware.node->get_service_names_and_types();
   EXPECT_EQ(services.count("/arm/control/handoff"), 0u);
   EXPECT_EQ(services.count("/arm/control/trajectory_gate"), 0u);
+  EXPECT_EQ(services.count("/arm/confirm_folded_pose"), 0u);
+}
+
+TEST(MultiTurnZeroOriginTest, StartsReadyWithZeroOriginMultiTurnFeedbackAndScalesCommands) {
+  constexpr double kCountsPerRadian = 16384.0 / (2.0 * M_PI);
+  TestHardware hardware;
+  rclcpp::executors::SingleThreadedExecutor executor;
+  hardware.node = std::make_shared<rclcpp::Node>("arm_multiturn_test");
+  executor.add_node(hardware.node);
+
+  hardware_interface::HardwareComponentInterfaceParams params;
+  params.hardware_info.name = "test_arm";
+  params.hardware_info.type = "system";
+  params.hardware_info.hardware_parameters = {
+      {"can_interface", "can0"},
+      {"joint_1_can_id", "1"},
+      {"joint_2_can_id", "2"},
+      {"joint_1_motor_turns_per_joint_turn", "-36.0"},
+      {"joint_2_motor_turns_per_joint_turn", "48.0"},
+  };
+  params.hardware_info.original_xml =
+      R"(<robot name="arm"><link name="a"/><link name="b"/><link name="c"/>
+      <joint name="joint_1" type="revolute"><parent link="a"/><child link="b"/><limit lower="-1.0" upper="1.0" effort="1" velocity="1"/></joint>
+      <joint name="joint_2" type="revolute"><parent link="b"/><child link="c"/><limit lower="-1.0" upper="1.0" effort="1" velocity="1"/></joint></robot>)";
+  for (unsigned id = 1; id <= 2; ++id) {
+    hardware_interface::ComponentInfo joint;
+    joint.name = "joint_" + std::to_string(id);
+    params.hardware_info.joints.push_back(joint);
+  }
+
+  ASSERT_EQ(hardware.on_init(params), hardware_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(hardware.on_configure(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::SUCCESS);
+
+  auto feedback = hardware.node->create_publisher<can_msgs::msg::Frame>("/socketcan_bridge/rx", 100);
+  auto commands = hardware.node->create_publisher<shared_arm_interfaces::msg::ArmJointCommand>(
+      "/arm/driver/joint_commands", 10);
+  auto estop = hardware.node->create_publisher<std_msgs::msg::Bool>("/estop", 10);
+
+  std::vector<can_msgs::msg::Frame> frames;
+  auto tx = hardware.node->create_subscription<can_msgs::msg::Frame>(
+      "/socketcan_bridge/tx", 100, [&](const can_msgs::msg::Frame &frame) {
+        if (frame.dlc == 5 && frame.data[0] == 0xC2) frames.push_back(frame);
+      });
+  shared_telemetry_interfaces::msg::ArmControlStatus status;
+  auto status_sub = hardware.node->create_subscription<shared_telemetry_interfaces::msg::ArmControlStatus>(
+      "/arm/control/status", 10, [&](const shared_telemetry_interfaces::msg::ArmControlStatus &message) {
+        status = message;
+      });
+  auto states = hardware.export_state_interfaces();
+
+  ASSERT_EQ(hardware.on_activate(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::SUCCESS);
+
+  const int32_t j1_counts = 0;
+  const int32_t j2_counts = 16384; // 1 motor turn / 48 = 2*pi/48 rad
+  auto timer = hardware.node->create_wall_timer(20ms, [&] {
+    std_msgs::msg::Bool heartbeat;
+    heartbeat.data = false;
+    estop->publish(heartbeat);
+    for (unsigned id = 1; id <= 2; ++id) {
+      const int32_t mc = id == 1 ? j1_counts : j2_counts;
+      const uint32_t bits = static_cast<uint32_t>(mc);
+      can_msgs::msg::Frame frame;
+      frame.id = id;
+      frame.dlc = 7;
+      frame.data = {0xA3, 0, 0, static_cast<uint8_t>(bits & 0xff),
+                    static_cast<uint8_t>((bits >> 8) & 0xff),
+                    static_cast<uint8_t>((bits >> 16) & 0xff),
+                    static_cast<uint8_t>((bits >> 24) & 0xff), 0};
+      feedback->publish(frame);
+      frame.dlc = 8;
+      frame.data = {0xA4, 0, 0, 0, 0, 0, 0, 0};
+      feedback->publish(frame);
+      frame.data = {0xAE, 0x60, 0x09, 0, 0, 0, 0, 0};
+      feedback->publish(frame);
+    }
+  });
+
+  auto run = [&](std::chrono::milliseconds duration) {
+    const auto end = std::chrono::steady_clock::now() + duration;
+    do {
+      executor.spin_all(5ms);
+      hardware.read(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.02));
+      hardware.write(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.02));
+      executor.spin_all(5ms);
+      std::this_thread::sleep_for(5ms);
+    } while (std::chrono::steady_clock::now() < end);
+  };
+
+  run(650ms);
+  EXPECT_TRUE(status.feedback_fresh);
+  EXPECT_TRUE(status.controller_ready);
+  EXPECT_EQ(status.reason, "motion inhibited");
+  ASSERT_TRUE(states[2].get_optional().has_value());
+  EXPECT_NEAR(states[2].get_optional().value(), static_cast<double>(j2_counts) / (48.0 * kCountsPerRadian), 1e-6);
+
+  shared_arm_interfaces::msg::ArmJointCommand cmd;
+  cmd.position_joint_names = {"joint_1"};
+  cmd.positions = {0.01};
+  commands->publish(cmd);
+  run(100ms);
+
+  auto found = std::find_if(frames.rbegin(), frames.rend(),
+                            [](const can_msgs::msg::Frame &frame) { return frame.id == 1u; });
+  ASSERT_NE(found, frames.rend());
+  const auto &last = *found;
+  EXPECT_EQ(last.id, 1u);
+  const int32_t sent_counts = static_cast<int32_t>(
+      uint32_t(last.data[1]) | (uint32_t(last.data[2]) << 8) |
+      (uint32_t(last.data[3]) << 16) | (uint32_t(last.data[4]) << 24));
+  const int32_t expected_counts = static_cast<int32_t>(std::llround(0.01 * -36.0 * kCountsPerRadian));
+  EXPECT_NEAR(sent_counts, expected_counts, 2);
+
+  timer.reset();
+  hardware.on_deactivate(rclcpp_lifecycle::State());
+  executor.spin_some();
+  executor.remove_node(hardware.node);
 }
 

@@ -34,13 +34,9 @@ namespace chasmata_arm_real_driver {
 struct JointInfo {
   std::string name;
   uint32_t can_id;
-  double folded_reference = 0.0;
-  bool folded_reference_configured = false;
-  bool folded_confirmed = false;
   // Commissioned joints use signed CAN turns per positive joint turn.
-  bool capture_folded_origin = false;
+  bool use_multi_turn = false;
   double turns_per_joint_turn = 1.0;
-  std::optional<int32_t> folded_motor_count;
   int32_t multi_turn_count = 0;
   std::chrono::steady_clock::time_point multi_turn_time{};
   double position = 0.0;
@@ -52,7 +48,6 @@ struct JointInfo {
   double max_velocity = 0.0;
   bool has_position_feedback = false;
   bool has_encoder_turn_reference = false;
-  bool needs_folded_reference = false;
   std::chrono::steady_clock::time_point last_encoder_frame{};
   std::chrono::steady_clock::time_point last_feedback_time{};
   bool has_motor_status2 = false;
@@ -132,9 +127,7 @@ private:
   rclcpp::Node::SharedPtr node_;
   std::mutex lifecycle_mutex_;
   bool active_{false};
-  bool motion_enabled_{false};
   double speed_limit_margin_rad_{0.02};
-  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr folded_service_;
   void send_frame(can_msgs::msg::Frame frame);
   bool fault_latched_{false};
   bool control_fault_latched_{false};
@@ -152,6 +145,7 @@ private:
   std::string fault_reason_;
   std::chrono::steady_clock::time_point healthy_since_{};
   std::chrono::steady_clock::time_point last_estop_{};
+  std::chrono::steady_clock::time_point last_status2_poll_{};
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr rearm_service_;
   enum class FaultCategory { Control, Can, Encoder };
   void latch_fault(const std::string &reason, bool lost_reference = false,
