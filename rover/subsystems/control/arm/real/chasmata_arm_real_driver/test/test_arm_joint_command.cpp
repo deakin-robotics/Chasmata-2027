@@ -236,6 +236,29 @@ TEST_F(ArmCommandTest, PartialCommandHoldsUncommandedJointAtMeasuredPosition) {
   EXPECT_NEAR(speed_value(hold_frame), expected_counts, 2);
 }
 
+TEST_F(ArmCommandTest, PositionCommandRecoversJointSlightlyOutsideLimits) {
+  // Move joint_1 slightly past its lower limit (-1.0 rad) while staying tracked.
+  encoder_count = static_cast<uint16_t>((2.0 * M_PI - 0.95) * 16384.0 / (2.0 * M_PI));
+  run(60ms);
+  encoder_count = static_cast<uint16_t>((2.0 * M_PI - 1.05) * 16384.0 / (2.0 * M_PI));
+  run(60ms);
+  ASSERT_TRUE(status.feedback_fresh);
+  ASSERT_FALSE(status.controller_ready);
+  ASSERT_TRUE(status.direct_ready);
+
+  // Sending a valid inward position target (0.0 rad) must emit 0xC2 to recover it.
+  frames.clear();
+  shared_arm_interfaces::msg::ArmJointCommand recover;
+  recover.position_joint_names = {"joint_1"};
+  recover.positions = {0.0};
+  commands->publish(recover);
+  run(80ms);
+
+  const auto pos_frame = latest(1, 0xC2);
+  EXPECT_EQ(pos_frame.id, 1u);
+  EXPECT_EQ(pos_frame.data[0], 0xC2);
+}
+
 TEST_F(ArmCommandTest, ConfiguresPositionModeMaxSpeedOnStartupReady) {
   // URDF max_velocity is 1.0 rad/s -> 9.5493 RPM * 1.2 = 11.459 RPM -> 1146 (0.01 RPM).
   for (uint32_t id : {1u, 2u}) {

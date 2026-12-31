@@ -59,7 +59,7 @@ void ArmControlBackend::execute_stow(uint64_t generation)
         return DriverHealth::HardFail;
       }
       if (!control_status_.feedback_fresh ||
-          (control_status_.motion_inhibited && !control_status_.controller_ready))
+          (control_status_.motion_inhibited && !control_status_.direct_ready))
       {
         reason = control_status_.reason.empty()
           ? "feedback temporarily stale"

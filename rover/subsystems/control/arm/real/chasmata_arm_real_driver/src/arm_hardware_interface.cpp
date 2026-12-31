@@ -652,10 +652,15 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
   using DirectDrive = chasmata_arm_real_driver::msg::DirectDrive;
   const bool direct_speed_active = std::any_of(joints_.begin(), joints_.end(),
       [](const JointInfo &joint) { return joint.direct_mode == DirectDrive::SPEED; });
-  // Position control needs a resolved position inside the controller range.
-  // Keep valid direct-speed recovery available when that position is unknown
-  // or outside the narrower controller range.
-  if (!motion_inhibited_ && !position_output_ready && !direct_speed_active) stop_commands();
+  const bool direct_position_active = std::any_of(joints_.begin(), joints_.end(),
+      [](const JointInfo &joint) { return joint.direct_mode == DirectDrive::POSITION; });
+  // Controller trajectories need a resolved position inside the controller range.
+  // DirectDrive::POSITION targets are validated strictly inside [position_min, position_max],
+  // so allow them whenever all feedback is fresh to recover slightly out-of-range joints.
+  if (!motion_inhibited_ && !direct_speed_active &&
+      !(position_output_ready || (position_ok && direct_position_active))) {
+    stop_commands();
+  }
   for (const auto &joint : joints_) {
     const auto timeout = joint.direct_mode == DirectDrive::POSITION ? POSITION_TIMEOUT : SPEED_TIMEOUT;
     if (joint.direct_mode != DirectDrive::CONTROLLER && now - joint.last_direct_command > timeout) {
@@ -673,7 +678,8 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
     if (!startup_ready_ || fault_latched_ || !frames_ok || !motors_ok ||
         !estop_clear(now) || overspeed_stop_ || (motion_inhibited_ && !direct_active) ||
         (!joint.has_position_feedback && joint.direct_mode != DirectDrive::SPEED) ||
-        (!position_output_ready && joint.direct_mode != DirectDrive::SPEED)) {
+        (!position_ok && joint.direct_mode != DirectDrive::SPEED) ||
+        (!position_output_ready && joint.direct_mode == DirectDrive::CONTROLLER)) {
       cmd_msg = motor_driver_->speed_control(joint.can_id, 0.0f);
     } else if (joint.direct_mode == DirectDrive::SPEED) {
       double speed = joint.direct_value;

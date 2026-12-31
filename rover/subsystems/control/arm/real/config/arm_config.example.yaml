@@ -3,7 +3,7 @@
 /**:
   ros__parameters:
     # Stop outward joint speed within this distance from a position limit.
-    speed_limit_margin_rad: 0.02
+    speed_limit_margin_rad: 0.05
 
 # Read by run-production.sh to select the commissioned SocketCAN interface.
 arm_hardware:
