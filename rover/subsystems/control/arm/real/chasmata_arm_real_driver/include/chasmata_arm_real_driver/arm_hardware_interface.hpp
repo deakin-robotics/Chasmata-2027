@@ -145,7 +145,7 @@ private:
   std::string fault_reason_;
   std::chrono::steady_clock::time_point healthy_since_{};
   std::chrono::steady_clock::time_point last_estop_{};
-  std::chrono::steady_clock::time_point last_status2_poll_{};
+  size_t status2_poll_index_{0};
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr rearm_service_;
   enum class FaultCategory { Control, Can, Encoder };
   void latch_fault(const std::string &reason, bool lost_reference = false,

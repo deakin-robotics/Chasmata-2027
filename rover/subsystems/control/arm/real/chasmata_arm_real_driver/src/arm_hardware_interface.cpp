@@ -22,7 +22,6 @@ constexpr auto SPEED_TIMEOUT = std::chrono::milliseconds(250);
 constexpr auto ESTOP_TIMEOUT = std::chrono::milliseconds(500);
 constexpr auto RECOVERY_DWELL = std::chrono::milliseconds(500);
 constexpr auto FEEDBACK_TIMEOUT = std::chrono::milliseconds(250);
-constexpr auto STATUS2_POLL_INTERVAL = std::chrono::milliseconds(1000);
 constexpr auto STATUS2_TIMEOUT = std::chrono::milliseconds(2000);
 constexpr double COUNTS_PER_RADIAN = 16384.0 / TWO_PI;
 
@@ -347,7 +346,7 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
   last_transient_can_fault_ = {};
   last_transient_encoder_fault_ = {};
   healthy_since_ = {};
-  last_status2_poll_ = {};
+  status2_poll_index_ = 0;
   estop_state_received_ = false;
   for (auto &joint : joints_) {
     joint.has_encoder_turn_reference = false;
@@ -542,13 +541,13 @@ ArmHardwareInterface::read(const rclcpp::Time & /*time*/,
   std::lock_guard<std::mutex> lock(lifecycle_mutex_);
   const auto now = std::chrono::steady_clock::now();
   if (!all_encoder_frames_fresh(now)) stop_commands();
-  const bool poll_status2 =
-      last_status2_poll_ == std::chrono::steady_clock::time_point{} ||
-      now - last_status2_poll_ >= STATUS2_POLL_INTERVAL;
-  if (poll_status2 && can_pub_) {
-    last_status2_poll_ = now;
+  const size_t status2_joint_index =
+      joints_.empty() ? 0 : (status2_poll_index_ % joints_.size());
+  if (can_pub_ && !joints_.empty()) {
+    status2_poll_index_ = (status2_joint_index + 1) % joints_.size();
   }
-  for (auto &joint : joints_) {
+  for (size_t joint_index = 0; joint_index < joints_.size(); ++joint_index) {
+    auto &joint = joints_[joint_index];
     if (joint.use_multi_turn &&
         joint.multi_turn_time != std::chrono::steady_clock::time_point{} &&
         now - joint.multi_turn_time > FEEDBACK_TIMEOUT && joint.has_position_feedback) {
@@ -603,7 +602,7 @@ ArmHardwareInterface::read(const rclcpp::Time & /*time*/,
     auto status1_req = motor_driver_->send_status_1();
     status1_req.id = joint.can_id;
     send_frame(status1_req);
-    if (poll_status2) {
+    if (joint_index == status2_joint_index) {
       auto status2_req = motor_driver_->send_status_2();
       status2_req.id = joint.can_id;
       send_frame(status2_req);
