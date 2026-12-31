@@ -29,11 +29,18 @@ ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
   }
   const auto stow_order = node_.declare_parameter<std::vector<std::string>>(
     "arm_stow_joint_order",
-    std::vector<std::string>{"roll_joint", "pitch_joint", "yaw_joint", "elbow_joint", "shoulder_joint", "base_joint"});
+    std::vector<std::string>{"roll_joint", "pitch_joint", "yaw_joint", "elbow_joint", "base_joint", "shoulder_joint"});
   const std::set<std::string> stow_order_set(stow_order.begin(), stow_order.end());
   if (stow_order.size() != kJointNames.size() || stow_order_set != kAllJoints)
     throw std::invalid_argument("arm_stow_joint_order must be a permutation of all six arm joints");
   stow_joint_order_ = stow_order;
+  stow_shoulder_clearance_rad_ = node_.declare_parameter<double>(
+    "arm_stow_shoulder_clearance_rad", 1.5707963267948966);
+  const auto shoulder_limit = kJointLimits.at("shoulder_joint");
+  if (!std::isfinite(stow_shoulder_clearance_rad_) ||
+      stow_shoulder_clearance_rad_ < shoulder_limit.first ||
+      stow_shoulder_clearance_rad_ > shoulder_limit.second)
+    throw std::invalid_argument("arm_stow_shoulder_clearance_rad is non-finite or outside shoulder_joint limits");
   for (const auto * name : kJointNames) { positions_[name] = 0.0; velocities_[name] = 0.0; }
   orientation_lock_state_publisher_ = node_.create_publisher<std_msgs::msg::Bool>(
     "/arm/ik/orientation_lock/state", rclcpp::QoS(1).reliable().transient_local());

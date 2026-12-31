@@ -78,6 +78,7 @@ private:
   std::array<double, 6> manual_speeds_{};
   std::map<std::string, double> stow_positions_;
   std::vector<std::string> stow_joint_order_;
+  double stow_shoulder_clearance_rad_{1.5707963267948966};
   std::chrono::steady_clock::duration delay_;
   std::optional<std::chrono::steady_clock::time_point> due_;
   std::string requested_mode_, arm_mode_;

@@ -519,37 +519,62 @@ TEST_F(RoverIntegrationTest, StopsTrajectoryWorkersWhenNodeIsDestroyed)
 
 TEST_F(RoverIntegrationTest, StowsSequentiallyFromJ6ToJ1AndConfirmsStowed)
 {
-  // Move base_joint and roll_joint away from 0.0 rad first.
+  // Move base_joint, shoulder_joint, and roll_joint away from 0.0 rad first.
   shared_arm_interfaces::msg::ArmJointCommand setup_cmd;
-  setup_cmd.position_joint_names = {"base_joint", "roll_joint"};
-  setup_cmd.positions = {0.5, 0.5};
+  setup_cmd.position_joint_names = {"base_joint", "shoulder_joint", "roll_joint"};
+  setup_cmd.positions = {0.5, 0.5, 0.5};
   ASSERT_TRUE(wait_for([&] {
     command_publisher_->publish(setup_cmd);
     const auto & s = latest_joints();
     return std::abs(joint(s, "base_joint") - 0.5) < 0.03 &&
+           std::abs(joint(s, "shoulder_joint") - 0.5) < 0.03 &&
            std::abs(joint(s, "roll_joint") - 0.5) < 0.03;
   }, 3s));
 
   bool saw_roll_zero_while_base_held = false;
+  bool saw_shoulder_zero_before_clearance = false;
+  bool saw_shoulder_clearance_before_base_zero = false;
+  bool saw_base_zero_while_shoulder_at_clearance = false;
+  bool saw_shoulder_zero_after_base_zero = false;
+  constexpr double kHalfPi = 1.5707963267948966;
   auto cmd_sub = client_->create_subscription<shared_arm_interfaces::msg::ArmJointCommand>(
     "/arm/driver/joint_commands", 10,
     [&](const shared_arm_interfaces::msg::ArmJointCommand & msg) {
       double roll_cmd = 999.0;
+      double shoulder_cmd = 999.0;
       double base_cmd = 999.0;
       for (size_t i = 0; i < msg.position_joint_names.size(); ++i) {
         if (msg.position_joint_names[i] == "roll_joint") roll_cmd = msg.positions[i];
+        if (msg.position_joint_names[i] == "shoulder_joint") shoulder_cmd = msg.positions[i];
         if (msg.position_joint_names[i] == "base_joint") base_cmd = msg.positions[i];
       }
       if (roll_cmd == 0.0 && std::abs(base_cmd - 0.5) < 0.05) {
         saw_roll_zero_while_base_held = true;
       }
+      if (!saw_shoulder_clearance_before_base_zero && shoulder_cmd == 0.0) {
+        saw_shoulder_zero_before_clearance = true;
+      }
+      if (std::abs(shoulder_cmd - kHalfPi) < 0.05 && std::abs(base_cmd - 0.5) < 0.05) {
+        saw_shoulder_clearance_before_base_zero = true;
+      }
+      if (base_cmd == 0.0 && std::abs(shoulder_cmd - kHalfPi) < 0.05) {
+        saw_base_zero_while_shoulder_at_clearance = true;
+      }
+      if (saw_base_zero_while_shoulder_at_clearance && base_cmd == 0.0 && shoulder_cmd == 0.0) {
+        saw_shoulder_zero_after_base_zero = true;
+      }
     });
 
   request_arm_mode("STOWED");
-  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.confirmed == "STOWED"; }, 8s));
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.confirmed == "STOWED"; }, 12s));
   EXPECT_TRUE(saw_roll_zero_while_base_held);
+  EXPECT_FALSE(saw_shoulder_zero_before_clearance);
+  EXPECT_TRUE(saw_shoulder_clearance_before_base_zero);
+  EXPECT_TRUE(saw_base_zero_while_shoulder_at_clearance);
+  EXPECT_TRUE(saw_shoulder_zero_after_base_zero);
   const auto & s = latest_joints();
   EXPECT_NEAR(joint(s, "roll_joint"), 0.0, 0.04);
+  EXPECT_NEAR(joint(s, "shoulder_joint"), 0.0, 0.04);
   EXPECT_NEAR(joint(s, "base_joint"), 0.0, 0.04);
 }
 

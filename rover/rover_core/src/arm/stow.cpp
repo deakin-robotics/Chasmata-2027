@@ -123,8 +123,18 @@ void ArmControlBackend::execute_stow(uint64_t generation)
     targets = positions_;
   }
 
+  std::vector<std::pair<std::string, double>> stow_steps;
+  stow_steps.reserve(stow_joint_order_.size() + 1);
   for (const auto & joint : stow_joint_order_) {
-    targets[joint] = stow_positions_.at(joint);
+    if (joint == "base_joint") {
+      // Raise shoulder (J2) to clearance angle (default 90 deg) before slewing base (J1).
+      stow_steps.emplace_back("shoulder_joint", stow_shoulder_clearance_rad_);
+    }
+    stow_steps.emplace_back(joint, stow_positions_.at(joint));
+  }
+
+  for (const auto & [joint, target_pos] : stow_steps) {
+    targets[joint] = target_pos;
     const auto joint_deadline = std::chrono::steady_clock::now() + kPerJointTimeout;
     std::chrono::steady_clock::time_point pause_since{};
 
