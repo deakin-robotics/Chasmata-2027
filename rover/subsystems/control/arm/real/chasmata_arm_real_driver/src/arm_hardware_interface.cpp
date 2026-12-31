@@ -679,7 +679,7 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
       if (joint.direct_mode == DirectDrive::POSITION) target = joint.direct_value * DEGREES_TO_RADIANS;
       else if (motion_inhibited_) target = joint.estop_hold_position;
       else if (hold_trajectory_) target = joint.last_position_command;
-      const double step = joint.max_velocity * std::clamp(period.seconds(), 0.0, 0.04);
+      const double step = joint.max_velocity * std::clamp(period.seconds(), 0.0, 0.1);
       const double bounded = std::clamp(target, joint.last_position_command - step,
                                         joint.last_position_command + step);
       const double count = joint.use_multi_turn
@@ -1007,7 +1007,9 @@ void ArmHardwareInterface::command_callback(
       return joint.name == command.position_joint_names[i];
     });
     const double target = command.positions[i];
-    found->last_position_command = found->position;
+    if (found->direct_mode != DirectDrive::POSITION || motion_inhibited_) {
+      found->last_position_command = found->position;
+    }
     found->direct_mode = DirectDrive::POSITION;
     found->direct_value = target / DEGREES_TO_RADIANS;
     found->last_direct_command = now;

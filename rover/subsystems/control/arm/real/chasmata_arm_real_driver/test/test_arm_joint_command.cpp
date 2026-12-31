@@ -235,6 +235,30 @@ TEST_F(ArmCommandTest, PartialCommandHoldsUncommandedJointAtMeasuredPosition) {
   EXPECT_NEAR(speed_value(hold_frame), expected_counts, 2);
 }
 
+TEST_F(ArmCommandTest, RepeatedPositionCommandsContinueSlewingInsteadOfResetting) {
+  // Stream the same distant position target on every cycle while encoder feedback
+  // stays stationary (simulating motor lag). The commanded 0xC2 counts must keep
+  // advancing toward the target rather than resetting to the measured position.
+  shared_arm_interfaces::msg::ArmJointCommand position;
+  position.position_joint_names = {"joint_2"};
+  position.positions = {1.0};
+
+  frames.clear();
+  for (int i = 0; i < 6; ++i) {
+    commands->publish(position);
+    cycle();
+  }
+
+  std::vector<int32_t> counts;
+  for (const auto &frame : frames) {
+    if (frame.id == 2u && frame.data[0] == 0xC2) {
+      counts.push_back(speed_value(frame));
+    }
+  }
+  ASSERT_GE(counts.size(), 4u);
+  EXPECT_GT(counts.back(), counts.front());
+}
+
 TEST_F(ArmCommandTest, NoLongerExposesLegacyServices) {
   const auto services = hardware.node->get_service_names_and_types();
   EXPECT_EQ(services.count("/arm/control/handoff"), 0u);
