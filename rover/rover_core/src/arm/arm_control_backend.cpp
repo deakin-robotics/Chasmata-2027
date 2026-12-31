@@ -8,6 +8,9 @@ namespace rover
 ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
  : node_(node), delay_(std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(delay_seconds)))
 {
+  trajectory_speed_scale_ = node_.declare_parameter<double>("arm_trajectory_speed_scale", 1.0);
+  if (!(trajectory_speed_scale_ > 0.0 && trajectory_speed_scale_ <= 1.0))
+    throw std::invalid_argument("arm_trajectory_speed_scale must be in (0, 1]");
   const auto speeds = node_.declare_parameter<std::vector<double>>(
     "arm_manual_speed_rad_s", std::vector<double>(6, 0.5));
   if (speeds.size() != manual_speeds_.size() ||

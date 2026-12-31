@@ -68,6 +68,7 @@ private:
   std::vector<TrajectoryWorker> trajectory_workers_;
   std::atomic<bool> stopping_{false};
   rclcpp::Node & node_;
+  double trajectory_speed_scale_;
   std::array<double, 6> manual_speeds_{};
   std::chrono::steady_clock::duration delay_;
   std::optional<std::chrono::steady_clock::time_point> due_;

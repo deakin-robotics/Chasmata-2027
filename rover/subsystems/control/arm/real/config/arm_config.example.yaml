@@ -13,6 +13,7 @@ arm_hardware:
 # Loaded by Rover Core. Order: base, shoulder, elbow, yaw, pitch, roll.
 rover:
   ros__parameters:
+    arm_trajectory_speed_scale: 1.0  # Fraction of planned speed (0, 1]
     arm_manual_speed_rad_s: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5]
 
 controller_manager:

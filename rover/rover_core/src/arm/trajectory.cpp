@@ -262,6 +262,14 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
   auto next_command_time = started;
   const auto command_period = std::chrono::milliseconds(20);
   auto final_command_time = started;
+  // Keep the command heartbeat and driver watchdogs on wall time. Only the
+  // trajectory clock slows down when a commanded joint falls behind.
+  auto last_update = started;
+  auto last_feedback = started;
+  double playback_time = 0.0;
+  double tracking_factor = 1.0;
+  double tracking_delay = 0.0;
+  bool paused = false;
   for (const auto & point : trajectory.points) {
     const auto target_time = seconds(point.time_from_start);
     const auto segment = target_time - previous_point;
@@ -274,12 +282,19 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
           reason.empty() ? "Arm driver status or feedback is unavailable." : reason);
         return;
       }
-      auto now = std::chrono::steady_clock::now();
-      const auto segment_deadline = started + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-        std::chrono::duration<double>(target_time));
-      if (now >= next_command_time || now >= segment_deadline) {
-        const double elapsed = std::chrono::duration<double>(now - started).count();
-        const double sample_time = std::clamp(elapsed, previous_point, target_time);
+      const auto now = std::chrono::steady_clock::now();
+      const double dt = std::chrono::duration<double>(now - last_update).count();
+      last_update = now;
+      const double rate = trajectory_speed_scale_ * tracking_factor;
+      playback_time += dt * rate;
+      tracking_delay += dt * (1.0 - tracking_factor);
+      if (tracking_delay >= 2.0) {
+        abort(goal_handle, FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED,
+          "Arm tracking delay reached two seconds.");
+        return;
+      }
+      if (now >= next_command_time || playback_time >= target_time) {
+        const double sample_time = std::min(playback_time, target_time);
         const double fraction = segment <= 0.0 ? 1.0 : (sample_time - previous_point) / segment;
         std::map<std::string, double> desired_positions;
         for (size_t index = 0; index < names.size(); ++index) {
@@ -289,8 +304,7 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
         if (&point == &trajectory.points.back() && sample_time >= target_time) {
           final_command_time = std::chrono::steady_clock::now();
         }
-        if (sample_time >= target_time) break;
-        next_command_time += command_period;
+        if (now >= next_command_time) next_command_time += command_period;
         if (next_command_time <= now) next_command_time = now + command_period;
       }
 
@@ -311,17 +325,21 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
       }
       if (feedback_revision > checked_revision) {
         checked_revision = feedback_revision;
-        const double feedback_elapsed = std::chrono::duration<double>(feedback_time - started).count();
+        const double feedback_dt = std::chrono::duration<double>(feedback_time - last_feedback).count();
+        last_feedback = feedback_time;
+        const double feedback_elapsed = playback_time +
+          rate * std::chrono::duration<double>(feedback_time - now).count();
         const double feedback_sample_time = std::clamp(feedback_elapsed, previous_point, target_time);
         const double feedback_fraction = segment <= 0.0 ? 1.0 : (feedback_sample_time - previous_point) / segment;
         std::map<std::string, double> desired_positions, desired_velocities;
         for (size_t index = 0; index < names.size(); ++index) {
           desired_positions[names[index]] = previous[index] + (point.positions[index] - previous[index]) * feedback_fraction;
-          desired_velocities[names[index]] = segment <= 0.0 ? 0.0 : (point.positions[index] - previous[index]) / segment;
+          desired_velocities[names[index]] = segment <= 0.0 ? 0.0 : rate * (point.positions[index] - previous[index]) / segment;
         }
 
         auto feedback = std::make_shared<FollowJointTrajectory::Feedback>();
         feedback->joint_names = names;
+        double worst_error = 0.0;
         bool path_violation = false;
         for (const auto & name : names) {
           const double position_limit = effective_tolerance(
@@ -332,8 +350,12 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
             goal->path_tolerance, name, &control_msgs::msg::JointTolerance::acceleration, -1.0);
           const double actual = actual_positions.at(name);
           const double actual_velocity = actual_velocities.at(name);
+          if (position_limit > 0.0) {
+            const double error = std::abs(actual - desired_positions.at(name));
+            worst_error = std::max(worst_error, error / position_limit);
+          }
           const auto index = static_cast<size_t>(std::find(names.begin(), names.end(), name) - names.begin());
-          const double desired_acceleration = point.accelerations.empty() ? 0.0 : point.accelerations[index];
+          const double desired_acceleration = point.accelerations.empty() ? 0.0 : rate * rate * point.accelerations[index];
           feedback->desired.positions.push_back(desired_positions.at(name));
           feedback->desired.velocities.push_back(desired_velocities.at(name));
           feedback->actual.positions.push_back(actual);
@@ -348,20 +370,28 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
             "Driver-reported joint position exceeded the trajectory path tolerance.");
           return;
         }
+        // Hysteresis prevents repeated pause/resume near the threshold.
+        paused = worst_error >= 0.70 || (paused && worst_error >= 0.60);
+        const double target = paused ? 0.0 : std::clamp((0.70 - worst_error) / 0.30, 0.0, 1.0);
+        tracking_factor = std::min(target, tracking_factor + 5.0 * std::max(0.0, feedback_dt));
         goal_handle->publish_feedback(feedback);
       }
 
-      now = std::chrono::steady_clock::now();
-      if (now < segment_deadline) {
-        std::this_thread::sleep_until(std::min(next_command_time, segment_deadline));
+      if (playback_time >= target_time) break;
+      auto wake_time = next_command_time;
+      const double next_dt = std::chrono::duration<double>(next_command_time - now).count();
+      if (rate > 0.0 && target_time - playback_time < rate * next_dt) {
+        const auto remaining = std::chrono::duration<double>((target_time - playback_time) / rate);
+        wake_time = now + std::chrono::ceil<std::chrono::steady_clock::duration>(remaining);
       }
+      std::this_thread::sleep_until(wake_time);
     }
     previous_point = target_time;
     previous.assign(point.positions.begin(), point.positions.end());
   }
 
-  const auto goal_deadline = started + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-    std::chrono::duration<double>(previous_time + goal_time));
+  const auto goal_deadline = final_command_time + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+    std::chrono::duration<double>(goal_time));
   while (std::chrono::steady_clock::now() <= goal_deadline) {
     if (stopping_ || !rclcpp::ok(node_.get_node_base_interface()->get_context())) return;
     if (interrupted()) return;
@@ -391,8 +421,8 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
           goal->goal_tolerance, names[index], &control_msgs::msg::JointTolerance::velocity, 0.05);
         const double acceleration_limit = effective_tolerance(
           goal->goal_tolerance, names[index], &control_msgs::msg::JointTolerance::acceleration, -1.0);
-        const double desired_velocity = final_point.velocities.empty() ? 0.0 : final_point.velocities[index];
-        const double desired_acceleration = final_point.accelerations.empty() ? 0.0 : final_point.accelerations[index];
+        const double desired_velocity = final_point.velocities.empty() ? 0.0 : trajectory_speed_scale_ * final_point.velocities[index];
+        const double desired_acceleration = final_point.accelerations.empty() ? 0.0 : trajectory_speed_scale_ * trajectory_speed_scale_ * final_point.accelerations[index];
         if ((position_limit >= 0.0 && std::abs(positions_.at(names[index]) - final_point.positions[index]) > position_limit) ||
           (velocity_limit >= 0.0 && std::abs(velocities_.at(names[index]) - desired_velocity) > velocity_limit) ||
           (acceleration_limit >= 0.0 && (!acceleration_available_ ||
