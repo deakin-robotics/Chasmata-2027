@@ -1,4 +1,4 @@
-import { Service, inject } from '@angular/core';
+import { Service, effect, inject, untracked } from '@angular/core';
 
 import { ArmControlMode, ArmControlModeService } from './arm/arm-control-mode';
 import { ControlCommandPublisher } from './control-command-publisher';
@@ -14,6 +14,35 @@ export class ControlModeCoordinator {
   private readonly fmaState = inject(FmaStateService);
   private readonly heartbeatMonitor = inject(RosHeartbeatMonitor);
   private readonly commandPublisher = inject(ControlCommandPublisher);
+  private restoreAfterStow = false;
+
+  private readonly stowCompletionEffect = effect(() => {
+    const roverAvailable = this.heartbeatMonitor.roverAvailable();
+    const baseStationAvailable = this.heartbeatMonitor.baseStationAvailable?.() ?? false;
+    const column = this.fmaState
+      .columns()
+      .find(
+        (candidate): candidate is Extract<FmaColumn, { label: 'ARM' }> =>
+          candidate.label === 'ARM',
+      );
+
+    untracked(() => {
+      if (!this.restoreAfterStow) return;
+
+      if (!roverAvailable) {
+        this.restoreAfterStow = false;
+        return;
+      }
+
+      if (column?.commanded === ArmMode.Stowed) return;
+
+      this.restoreAfterStow = false;
+      if (column?.confirmed === ArmMode.Stowed) {
+        this.armControlMode.enable();
+        this.requestArmMode(baseStationAvailable ? ArmMode.Position : ArmMode.Manual);
+      }
+    });
+  });
 
   /** Prepares the Driver request topic before this dashboard receives rover readiness. */
   prepareDriveModeRequest(): void {
@@ -71,20 +100,26 @@ export class ControlModeCoordinator {
     this.commandPublisher.publishArmMode(mode);
   }
 
-  /** Disables Master Drive and requests sequential stowing via FMA STOWED mode. */
+  /** Switches to Manual, disables Master Drive, and requests FMA STOWED mode. */
   requestArmStow(): void {
+    this.armControlMode.setMode(ArmMode.Manual);
     if (this.armControlMode.enabled()) {
       this.armControlMode.disable();
     }
 
-    if (!this.heartbeatMonitor.roverAvailable()) return;
+    if (!this.heartbeatMonitor.roverAvailable()) {
+      this.restoreAfterStow = false;
+      return;
+    }
 
+    this.restoreAfterStow = true;
     this.fmaState.requestArmMode(ArmMode.Stowed);
     this.commandPublisher.publishArmMode(ArmMode.Stowed);
   }
 
   /** Interrupts stowing and returns control authority to the selected Arm mode. */
   cancelArmStow(): void {
+    this.restoreAfterStow = false;
     this.requestArmMode(this.armControlMode.mode());
   }
 
