@@ -57,7 +57,8 @@ protected:
     estop = hardware.node->create_publisher<std_msgs::msg::Bool>("/estop", 10);
     tx = hardware.node->create_subscription<can_msgs::msg::Frame>("/socketcan_bridge/tx", 100,
       [this](const can_msgs::msg::Frame &frame) {
-        if (frame.dlc == 5 && (frame.data[0] == 0xC1 || frame.data[0] == 0xC2)) frames.push_back(frame);
+        if (frame.dlc == 5 && (frame.data[0] == 0xB2 || frame.data[0] == 0xC1 || frame.data[0] == 0xC2))
+          frames.push_back(frame);
       });
     status_sub = hardware.node->create_subscription<shared_telemetry_interfaces::msg::ArmControlStatus>(
       "/arm/control/status", 10, [this](const shared_telemetry_interfaces::msg::ArmControlStatus &message) { status = message; });
@@ -233,6 +234,16 @@ TEST_F(ArmCommandTest, PartialCommandHoldsUncommandedJointAtMeasuredPosition) {
   ASSERT_EQ(hold_frame.id, 1u);
   EXPECT_EQ(hold_frame.data[0], 0xC2);
   EXPECT_NEAR(speed_value(hold_frame), expected_counts, 2);
+}
+
+TEST_F(ArmCommandTest, ConfiguresPositionModeMaxSpeedOnStartupReady) {
+  // URDF max_velocity is 1.0 rad/s -> 9.5493 RPM * 1.2 = 11.459 RPM -> 1146 (0.01 RPM).
+  for (uint32_t id : {1u, 2u}) {
+    const auto frame = latest(id, 0xB2);
+    ASSERT_EQ(frame.id, id);
+    ASSERT_EQ(frame.data[0], 0xB2);
+    EXPECT_NEAR(speed_value(frame), 1146, 2);
+  }
 }
 
 TEST_F(ArmCommandTest, RepeatedPositionCommandsContinueSlewingInsteadOfResetting) {

@@ -19,6 +19,7 @@ class Motor {
 
   // Motor control
   can_msgs::msg::Frame set_home(uint32_t id);
+  can_msgs::msg::Frame set_position_max_speed(uint32_t id, float speed_rpm);
   can_msgs::msg::Frame position_control(uint32_t id, float angle);
   can_msgs::msg::Frame position_counts(uint32_t id, int32_t count);
   can_msgs::msg::Frame speed_control(uint32_t id, float speed_cmd);

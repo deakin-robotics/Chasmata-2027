@@ -638,7 +638,17 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
   if (estop_clear_received_ && !estop_clear(now)) latch_fault("E-stop asserted or heartbeat expired");
   if (!startup_ready_ && !fault_latched_ && estop_clear(now) &&
       frames_ok && motors_ok && healthy_since_ != std::chrono::steady_clock::time_point{} &&
-      now - healthy_since_ >= RECOVERY_DWELL && joints_stationary()) startup_ready_ = true;
+      now - healthy_since_ >= RECOVERY_DWELL && joints_stationary()) {
+    startup_ready_ = true;
+    // Align each motor's volatile position-mode speed cap (0xB2) with its URDF
+    // max_velocity (with 20% headroom so the software slew limiter governs the ramp).
+    for (const auto &joint : joints_) {
+      const float position_max_rpm = static_cast<float>(
+          (joint.max_velocity * std::abs(joint.turns_per_joint_turn) /
+           RPM_TO_RADIANS_PER_SECOND) * 1.2);
+      send_frame(motor_driver_->set_position_max_speed(joint.can_id, position_max_rpm));
+    }
+  }
   using DirectDrive = chasmata_arm_real_driver::msg::DirectDrive;
   const bool direct_speed_active = std::any_of(joints_.begin(), joints_.end(),
       [](const JointInfo &joint) { return joint.direct_mode == DirectDrive::SPEED; });
