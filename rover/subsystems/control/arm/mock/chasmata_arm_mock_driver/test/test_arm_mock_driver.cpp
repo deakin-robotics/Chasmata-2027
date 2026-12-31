@@ -29,19 +29,25 @@ TEST(ArmMockDriver, AppliesCombinedPositionAndVelocityCommandsWithLimits)
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
   while (pub->get_subscription_count() == 0 && std::chrono::steady_clock::now() < deadline) { executor.spin_some(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
   pub->publish(command);
-  while ((latest.name.empty() || latest.position[0] != 3.2288 || latest.position[3] <= 0.0) &&
+  while ((latest.name.empty() || latest.position[0] <= 0.0 || latest.position[3] <= 0.0) &&
     std::chrono::steady_clock::now() < deadline) { executor.spin_some(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
   ASSERT_FALSE(latest.name.empty());
-  EXPECT_DOUBLE_EQ(latest.position[0], 3.2288);
+  EXPECT_GT(latest.position[0], 0.0);
+  EXPECT_LT(latest.position[0], 3.2288);
   EXPECT_GT(latest.position[3], 0.0);
   EXPECT_LE(latest.position[3], 1.0);
   EXPECT_EQ(latest.name.size(), 6u);
   ASSERT_EQ(latest.velocity.size(), 6u);
-  EXPECT_GT(latest.velocity[0], 0.0);
+  EXPECT_NEAR(latest.velocity[0], 1.0, 0.1);
   EXPECT_NEAR(latest.velocity[3], 1.0, 0.1);
   for (std::size_t i = 1; i < latest.velocity.size(); ++i) {
     if (i != 3) EXPECT_DOUBLE_EQ(latest.velocity[i], 0.0);
   }
+  const auto arrive_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (latest.position[0] != 3.2288 && std::chrono::steady_clock::now() < arrive_deadline) {
+    executor.spin_some(); std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_DOUBLE_EQ(latest.position[0], 3.2288);
   executor.remove_node(client); executor.remove_node(driver);
 }
 

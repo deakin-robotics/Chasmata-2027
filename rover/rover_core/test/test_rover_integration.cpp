@@ -375,6 +375,7 @@ TEST_F(RoverIntegrationTest, PublishesHeartbeatJointStateAndFmaAcknowledgement)
   command.positions = {0.4, 9.0};
   command_publisher_->publish(command);
   ASSERT_TRUE(wait_for([this] { return joint(latest_joints(), "base_joint") == 0.4; }, 1s));
+  ASSERT_TRUE(wait_for([this] { return std::abs(joint(latest_joints(), "shoulder_joint") - 3.2288) < 1e-9; }, 5s));
   EXPECT_NEAR(joint(latest_joints(), "shoulder_joint"), 3.2288, 1e-9);
 
   request_arm_mode("position");

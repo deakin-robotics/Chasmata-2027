@@ -181,19 +181,20 @@ void ArmMockDriver::on_command(const shared_arm_interfaces::msg::ArmJointCommand
   for (size_t i = 0; i < command.position_joint_names.size(); ++i) {
     const auto & name = command.position_joint_names[i];
     const auto & joint_limit = limits_.at(name);
-    positions_[name] = std::clamp(command.positions[i], joint_limit.lower, joint_limit.upper);
+    position_targets_[name] = std::clamp(command.positions[i], joint_limit.lower, joint_limit.upper);
     velocity_commands_.erase(name);
   }
   for (size_t i = 0; i < command.velocity_joint_names.size(); ++i) {
     const auto & name = command.velocity_joint_names[i];
     const auto max_velocity = limits_.at(name).max_velocity;
     velocity_commands_[name] = std::clamp(command.velocities[i], -max_velocity, max_velocity);
+    position_targets_.erase(name);
   }
   if (!command.position_joint_names.empty()) {
     joint_commands_ = sensor_msgs::msg::JointState{};
     joint_commands_.header.stamp = now();
     joint_commands_.name = command.position_joint_names;
-    for (const auto & name : command.position_joint_names) joint_commands_.position.push_back(positions_.at(name));
+    for (const auto & name : command.position_joint_names) joint_commands_.position.push_back(position_targets_.at(name));
   }
   last_command_ = std::chrono::steady_clock::now();
   if (!command.position_joint_names.empty()) last_position_command_ = last_command_;
@@ -220,12 +221,16 @@ void ArmMockDriver::on_fault(const std::shared_ptr<srv::SetFault::Request> reque
 void ArmMockDriver::publish_state()
 {
   const auto now_steady = std::chrono::steady_clock::now();
-  if (std::any_of(faults_.begin(), faults_.end(), [](std::uint8_t value) { return value != 0; }) ||
+  const bool faulted = std::any_of(faults_.begin(), faults_.end(), [](std::uint8_t value) { return value != 0; });
+  if (faulted ||
     (last_velocity_command_ != std::chrono::steady_clock::time_point{} &&
     now_steady - last_velocity_command_ > velocity_command_timeout_))
   {
     velocity_commands_.clear();
     last_velocity_command_ = {};
+  }
+  if (faulted) {
+    position_targets_.clear();
   }
   const auto previous_positions = joint_state_.position;
   const auto previous_velocities = velocities_;
@@ -236,13 +241,19 @@ void ArmMockDriver::publish_state()
   for (size_t i = 0; i < joint_names_.size(); ++i) {
     const auto & name = joint_names_[i];
     double position = positions_.at(name);
+    const auto & joint_limit = limits_.at(name);
     const auto velocity_command = velocity_commands_.find(name);
+    const auto position_target = position_targets_.find(name);
     if (elapsed > 0.0 && velocity_command != velocity_commands_.end()) {
-      const auto & joint_limit = limits_.at(name);
       const auto requested = position + velocity_command->second * elapsed;
       position = std::clamp(requested, joint_limit.lower, joint_limit.upper);
       if (position != requested) velocity_commands_[name] = 0.0;
       positions_[name] = position;
+    } else if (elapsed > 0.0 && position_target != position_targets_.end()) {
+      const double max_step = joint_limit.max_velocity * elapsed;
+      position = std::clamp(position_target->second, position - max_step, position + max_step);
+      positions_[name] = position;
+      if (position == position_target->second) position_targets_.erase(position_target);
     }
     joint_state_.name.emplace_back(name);
     joint_state_.position.push_back(position);
@@ -314,7 +325,10 @@ void ArmMockDriver::publish_telemetry(bool rover_update)
       command.value = velocity_command->second * 60.0 / (2.0 * std::acos(-1.0));
     } else {
       command.mode = rover_arm_interfaces::msg::ArmCommand::POSITION;
-      command.value = positions_.at(joint_names_[i]) * 180.0 / std::acos(-1.0);
+      const auto position_target = position_targets_.find(joint_names_[i]);
+      const double target_position = position_target != position_targets_.end() ?
+        position_target->second : positions_.at(joint_names_[i]);
+      command.value = target_position * 180.0 / std::acos(-1.0);
     }
     message.direct_commands.push_back(command);
   }

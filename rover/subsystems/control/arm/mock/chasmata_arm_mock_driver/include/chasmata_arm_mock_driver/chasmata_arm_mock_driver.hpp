@@ -39,6 +39,7 @@ private:
   std::vector<std::string> joint_names_;
   std::map<std::string, JointLimit> limits_;
   std::map<std::string, double> positions_;
+  std::map<std::string, double> position_targets_;
   std::map<std::string, double> velocity_commands_;
   std::vector<std::uint8_t> faults_;
   std::vector<double> velocities_, accelerations_;
