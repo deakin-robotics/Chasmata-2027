@@ -121,9 +121,10 @@ std::optional<bool> ArmControlBackend::take_mode_result()
     if (!due_ || std::chrono::steady_clock::now() < *due_) return std::nullopt;
     due_.reset();
     mode = requested_mode_;
-    if (arm_mode_ == mode) return true;
+    const bool target_position_mode = mode == "POSITION";
+    if (arm_mode_ == mode && position_mode_ == target_position_mode) return true;
     arm_mode_ = mode;
-    position_mode_ = arm_mode_ == "POSITION";
+    position_mode_ = target_position_mode;
     ++control_generation_;
     publish_joint_command_locked({}, {{"base_joint", 0.0}, {"shoulder_joint", 0.0}, {"elbow_joint", 0.0},
       {"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
