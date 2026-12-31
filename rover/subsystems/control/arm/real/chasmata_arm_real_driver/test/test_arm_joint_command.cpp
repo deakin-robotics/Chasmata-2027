@@ -139,6 +139,37 @@ TEST_F(ArmCommandTest, VelocityCommandExpiresToZero) {
   EXPECT_EQ(speed_value(latest(1, 0xC1)), 0);
 }
 
+TEST_F(ArmCommandTest, TrajectorySetpointsAdvanceExactlyWithStaticEncoderFeedback) {
+  const double encoder_position = encoder_count * (2.0 * M_PI / 16384.0);
+  shared_arm_interfaces::msg::ArmJointCommand position;
+  position.position_joint_names = {"joint_1"};
+  position.trajectory_joint_names = {"joint_1"};
+  for (int step = 1; step <= 5; ++step) {
+    const double target = encoder_position + 0.02 * step;
+    position.positions = {target};
+    commands->publish(position);
+    run(35ms);
+    const auto frame = latest(1, 0xC2);
+    ASSERT_EQ(frame.data[0], 0xC2);
+    EXPECT_NEAR(speed_value(frame) * (2.0 * M_PI / 16384.0), target, 2.0 * M_PI / 16384.0);
+  }
+}
+
+TEST_F(ArmCommandTest, RejectsDiscontinuousTrajectoryBeforeOutput) {
+  const double encoder_position = encoder_count * (2.0 * M_PI / 16384.0);
+  shared_arm_interfaces::msg::ArmJointCommand position;
+  position.position_joint_names = {"joint_1", "joint_2"};
+  position.trajectory_joint_names = position.position_joint_names;
+  position.positions = {encoder_position + 0.02, encoder_position + 0.20};
+  frames.clear();
+  commands->publish(position);
+  run(60ms);
+  EXPECT_EQ(latest(1, 0xC2).dlc, 0);
+  EXPECT_EQ(latest(2, 0xC2).dlc, 0);
+  EXPECT_TRUE(status.control_fault_latched);
+  EXPECT_NE(status.reason.find("joint_2"), std::string::npos);
+}
+
 TEST_F(ArmCommandTest, BlocksOutwardSpeedNearBothLimitsButAllowsInwardSpeed) {
   encoder_count = static_cast<uint16_t>(0.95 * 16384.0 / (2.0 * M_PI));
   run(80ms);

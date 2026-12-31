@@ -285,7 +285,10 @@ void ArmMockDriver::publish_telemetry(bool rover_update)
   status.control_fault_latched = !motor_safe;
   status.reason = motor_safe ? "Simulated arm ready" : "Simulated motor fault";
   status.joint_names = joint_names_;
-  for (const auto & name : joint_names_) status.joint_can_ids.push_back(limits_.at(name).can_id);
+  for (const auto & name : joint_names_) {
+    status.joint_can_ids.push_back(limits_.at(name).can_id);
+    status.joint_max_velocity_rpm.push_back(limits_.at(name).max_velocity / 0.10471975511965977);
+  }
   status_pub_->publish(status);
 
   rover_arm_interfaces::msg::ArmTelemetry message;

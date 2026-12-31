@@ -262,15 +262,20 @@ def main():
                     end_point.positions[0] = min(starts[0] + 0.03, 0.09)
                     end_point.time_from_start.nanosec = 200000000
                     settle_goal.trajectory.points = [end_point]
-                    node.freeze_base_until = time.monotonic() + 1.2
+                    node.freeze_base_until = time.monotonic() + 3.8
                     settle_start = time.monotonic()
                     settle_pending = node.action.send_goal_async(settle_goal)
                     node.wait(settle_pending.done, 5, 'slow settling goal response')
                     settle_handle = settle_pending.result(); assert settle_handle.accepted
                     settle_result = settle_handle.get_result_async()
                     node.wait(settle_result.done, 8, 'slow settling trajectory result')
-                    assert time.monotonic() - settle_start > 0.8, 'simulated settling did not exceed watchdog'
+                    assert time.monotonic() - settle_start > 3.5, 'simulated settling did not exceed old goal deadline'
                     assert settle_result.result().status == 4, f'slow settling failed: {settle_result.result()}'
+                    hold_until = time.monotonic() + 0.65
+                    while time.monotonic() < hold_until:
+                        rclpy.spin_once(node, timeout_sec=0.02)
+                    assert not node.status.motion_inhibited, 'endpoint hold expired after action success'
+                    assert 'base_joint' in node.latest_command.trajectory_joint_names, 'endpoint hold lost trajectory ownership'
                     starts = [node.counts[i + 1] * (2 * math.pi / 16384.0) for i in range(6)]
                     end_point.positions = starts.copy()
                     end_point.positions[0] = min(starts[0] + 0.03, 0.095)

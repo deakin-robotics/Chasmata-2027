@@ -30,6 +30,34 @@ bool has_duplicate_names(const T & entries)
   return std::any_of(entries.begin(), entries.end(),
     [&names](const auto & entry) { return !names.insert(entry.name).second; });
 }
+
+struct TrackingProgress
+{
+  double best_error;
+  double furthest_position;
+  int direction;
+  std::chrono::steady_clock::time_point last_improvement;
+};
+
+bool tracking_stalled(std::map<std::string, TrackingProgress> & progress,
+  const std::string & joint, double error, std::chrono::steady_clock::time_point now,
+  double actual_position = 0.0, int direction = 0)
+{
+  const double directed_position = direction * actual_position;
+  auto [it, inserted] = progress.try_emplace(
+    joint, TrackingProgress{error, directed_position, direction, now});
+  auto & state = it->second;
+  if (!inserted && state.direction != direction) {
+    state = {error, directed_position, direction, now};
+  } else if (state.best_error - error >= 0.001 ||
+    directed_position - state.furthest_position >= 0.001)
+  {
+    state.best_error = std::min(state.best_error, error);
+    state.furthest_position = std::max(state.furthest_position, directed_position);
+    state.last_improvement = now;
+  }
+  return now - it->second.last_improvement >= std::chrono::seconds(5);
+}
 }  // namespace
 
 rclcpp_action::GoalResponse ArmControlBackend::handle_goal(
@@ -38,6 +66,7 @@ rclcpp_action::GoalResponse ArmControlBackend::handle_goal(
   std::lock_guard<std::mutex> lock(command_mutex_);
   if (!position_mode_ || trajectory_reserved_ || goal->trajectory.joint_names.empty() || goal->trajectory.points.empty())
     return rclcpp_action::GoalResponse::REJECT;
+  if (final_hold_generation_) stop_trajectory_commands_locked();
   trajectory_reserved_ = true;
   trajectory_cancel_requested_ = false;
   trajectory_generation_ = control_generation_;
@@ -74,7 +103,9 @@ void ArmControlBackend::handle_accepted(const std::shared_ptr<GoalHandleTrajecto
     }
     {
       std::lock_guard<std::mutex> lock(command_mutex_);
-      if (trajectory_generation_ == control_generation_) stop_trajectory_commands_locked();
+      if (trajectory_generation_ == control_generation_ && !final_hold_generation_) {
+        stop_trajectory_commands_locked();
+      }
       trajectory_reserved_ = false;
     }
     finished->store(true);
@@ -94,6 +125,7 @@ void ArmControlBackend::abort(
   const std::shared_ptr<GoalHandleTrajectory> & goal_handle, int32_t code, const std::string & message)
 {
   if (!goal_handle->is_active()) return;
+  RCLCPP_WARN(node_.get_logger(), "Arm trajectory aborted (code %d): %s", code, message.c_str());
   auto result = std::make_shared<FollowJointTrajectory::Result>();
   result->error_code = code;
   result->error_string = message;
@@ -183,7 +215,6 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
     abort(goal_handle, FollowJointTrajectory::Result::INVALID_GOAL, "goal_time_tolerance must be non-negative.");
     return;
   }
-  if (goal_time == 0.0) goal_time = 3.0;
 
   const auto initial_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
   auto check_driver = [this](std::string & reason, bool allow_idle_stop = false) {
@@ -257,6 +288,16 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
     }
   }
   const auto started = std::chrono::steady_clock::now();
+  std::map<std::string, double> speed_limits;
+  {
+    std::lock_guard<std::mutex> lock(status_mutex_);
+    for (size_t index = 0; index < control_status_.joint_names.size() &&
+      index < control_status_.joint_max_velocity_rpm.size(); ++index)
+    {
+      const double speed = control_status_.joint_max_velocity_rpm[index] * 0.10471975511965977;
+      if (std::isfinite(speed) && speed > 0.0) speed_limits[control_status_.joint_names[index]] = speed;
+    }
+  }
   std::vector<double> previous;
   for (const auto & name : names) previous.push_back(previous_positions.at(name));
   double previous_point = 0.0;
@@ -269,11 +310,18 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
   auto last_feedback = started;
   double playback_time = 0.0;
   double tracking_factor = 1.0;
-  double tracking_delay = 0.0;
+  double previous_planned_time = 0.0;
+  std::map<std::string, TrackingProgress> progress;
   bool paused = false;
   for (const auto & point : trajectory.points) {
-    const auto target_time = seconds(point.time_from_start);
-    const auto segment = target_time - previous_point;
+    const double planned_time = seconds(point.time_from_start);
+    double segment = planned_time - previous_planned_time;
+    for (size_t i = 0; i < names.size(); ++i) {
+      const auto limit = speed_limits.find(names[i]);
+      const double max_speed = limit == speed_limits.end() ? 1.0 : limit->second;
+      segment = std::max(segment, std::abs(point.positions[i] - previous[i]) / max_speed);
+    }
+    const double target_time = previous_point + segment;
     while (true) {
       if (stopping_ || !rclcpp::ok(node_.get_node_base_interface()->get_context())) return;
       if (interrupted()) return;
@@ -284,17 +332,12 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
         return;
       }
       const auto now = std::chrono::steady_clock::now();
-      const double dt = std::chrono::duration<double>(now - last_update).count();
+      const double dt = std::min(std::chrono::duration<double>(now - last_update).count(), 0.020);
       last_update = now;
       const double rate = trajectory_speed_scale_ * tracking_factor;
       playback_time += dt * rate;
-      tracking_delay += dt * (1.0 - tracking_factor);
-      if (tracking_delay >= 2.0) {
-        abort(goal_handle, FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED,
-          "Arm tracking delay reached two seconds.");
-        return;
-      }
-      if (now >= next_command_time || playback_time >= target_time) {
+      bool endpoint_sent = false;
+      if (now >= next_command_time) {
         const double sample_time = std::min(playback_time, target_time);
         const double fraction = segment <= 0.0 ? 1.0 : (sample_time - previous_point) / segment;
         std::map<std::string, double> desired_positions;
@@ -302,11 +345,11 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
           desired_positions[names[index]] = previous[index] + (point.positions[index] - previous[index]) * fraction;
         }
         if (!publish_trajectory_command(desired_positions, generation)) { interrupted(); return; }
+        endpoint_sent = sample_time >= target_time;
         if (&point == &trajectory.points.back() && sample_time >= target_time) {
           final_command_time = std::chrono::steady_clock::now();
         }
-        if (now >= next_command_time) next_command_time += command_period;
-        if (next_command_time <= now) next_command_time = now + command_period;
+        next_command_time = now + command_period;
       }
 
       std::map<std::string, double> actual_positions, actual_velocities, actual_accelerations;
@@ -341,7 +384,7 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
         auto feedback = std::make_shared<FollowJointTrajectory::Feedback>();
         feedback->joint_names = names;
         double worst_error = 0.0;
-        bool path_violation = false;
+        std::string path_violation;
         for (const auto & name : names) {
           const double position_limit = effective_tolerance(
             goal->path_tolerance, name, &control_msgs::msg::JointTolerance::position, 0.15);
@@ -352,8 +395,18 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
           const double actual = actual_positions.at(name);
           const double actual_velocity = actual_velocities.at(name);
           if (position_limit > 0.0) {
-            const double error = std::abs(actual - desired_positions.at(name));
+            const double signed_error = desired_positions.at(name) - actual;
+            const double error = std::abs(signed_error);
             worst_error = std::max(worst_error, error / position_limit);
+            if (error >= 0.25 * position_limit) {
+              if (tracking_stalled(progress, name, error, now, actual, signed_error > 0.0 ? 1 : -1)) {
+                abort(goal_handle, FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED,
+                  "Arm tracking stalled at " + name + " with " + std::to_string(error) + " rad of error.");
+                return;
+              }
+            } else {
+              progress.erase(name);
+            }
           }
           const auto index = static_cast<size_t>(std::find(names.begin(), names.end(), name) - names.begin());
           const double desired_acceleration = point.accelerations.empty() ? 0.0 : rate * rate * point.accelerations[index];
@@ -361,39 +414,50 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
           feedback->desired.velocities.push_back(desired_velocities.at(name));
           feedback->actual.positions.push_back(actual);
           feedback->actual.velocities.push_back(actual_velocity);
-          if ((position_limit >= 0.0 && std::abs(actual - desired_positions.at(name)) > position_limit) ||
-            (velocity_limit >= 0.0 && std::abs(actual_velocity - desired_velocities.at(name)) > velocity_limit) ||
-            (acceleration_limit >= 0.0 && acceleration_available &&
-            std::abs(actual_accelerations.at(name) - desired_acceleration) > acceleration_limit)) path_violation = true;
+          if (path_violation.empty()) {
+            const double position_error = std::abs(actual - desired_positions.at(name));
+            const double velocity_error = std::abs(actual_velocity - desired_velocities.at(name));
+            if (position_limit >= 0.0 && position_error > position_limit) {
+              path_violation = name + " position error " + std::to_string(position_error) +
+                " rad exceeded " + std::to_string(position_limit) + " rad (desired " +
+                std::to_string(desired_positions.at(name)) + ", measured " + std::to_string(actual) + ").";
+            } else if (velocity_limit >= 0.0 && velocity_error > velocity_limit) {
+              path_violation = name + " velocity error " + std::to_string(velocity_error) +
+                " rad/s exceeded " + std::to_string(velocity_limit) + " rad/s.";
+            } else if (acceleration_limit >= 0.0 && acceleration_available) {
+              const double error = std::abs(actual_accelerations.at(name) - desired_acceleration);
+              if (error > acceleration_limit) {
+                path_violation = name + " acceleration error " + std::to_string(error) +
+                  " rad/s² exceeded " + std::to_string(acceleration_limit) + " rad/s².";
+              }
+            }
+          }
         }
-        if (path_violation) {
-          abort(goal_handle, FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED,
-            "Driver-reported joint position exceeded the trajectory path tolerance.");
+        if (!path_violation.empty()) {
+          abort(goal_handle, FollowJointTrajectory::Result::PATH_TOLERANCE_VIOLATED, path_violation);
           return;
         }
         // Hysteresis prevents repeated pause/resume near the threshold.
-        paused = worst_error >= 0.70 || (paused && worst_error >= 0.60);
-        const double target = paused ? 0.0 : std::clamp((0.70 - worst_error) / 0.30, 0.0, 1.0);
+        paused = worst_error >= 0.50 || (paused && worst_error >= 0.35);
+        const double target = paused ? 0.0 : std::clamp((0.50 - worst_error) / 0.25, 0.0, 1.0);
         tracking_factor = std::min(target, tracking_factor + 5.0 * std::max(0.0, feedback_dt));
         goal_handle->publish_feedback(feedback);
       }
 
-      if (playback_time >= target_time) break;
-      auto wake_time = next_command_time;
-      const double next_dt = std::chrono::duration<double>(next_command_time - now).count();
-      if (rate > 0.0 && target_time - playback_time < rate * next_dt) {
-        const auto remaining = std::chrono::duration<double>((target_time - playback_time) / rate);
-        wake_time = now + std::chrono::ceil<std::chrono::steady_clock::duration>(remaining);
-      }
-      std::this_thread::sleep_until(wake_time);
+      if (endpoint_sent) break;
+      playback_time = std::min(playback_time, target_time);
+      std::this_thread::sleep_until(next_command_time);
     }
     previous_point = target_time;
+    previous_planned_time = planned_time;
+    playback_time = target_time;
     previous.assign(point.positions.begin(), point.positions.end());
   }
 
   const auto goal_deadline = final_command_time + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
     std::chrono::duration<double>(goal_time));
-  while (std::chrono::steady_clock::now() <= goal_deadline) {
+  progress.clear();
+  while (goal_time == 0.0 || std::chrono::steady_clock::now() <= goal_deadline) {
     if (stopping_ || !rclcpp::ok(node_.get_node_base_interface()->get_context())) return;
     if (interrupted()) return;
     std::string reason;
@@ -411,6 +475,8 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
       next_command_time = now + command_period;
     }
     bool goal_reached = true;
+    std::string stalled_joint;
+    double stalled_position_error = 0.0;
     {
       std::lock_guard<std::mutex> lock(joints_mutex_);
       if (joint_state_time_ < final_command_time) goal_reached = false;
@@ -424,20 +490,47 @@ void ArmControlBackend::execute_trajectory(const std::shared_ptr<GoalHandleTraje
           goal->goal_tolerance, names[index], &control_msgs::msg::JointTolerance::acceleration, -1.0);
         const double desired_velocity = final_point.velocities.empty() ? 0.0 : trajectory_speed_scale_ * final_point.velocities[index];
         const double desired_acceleration = final_point.accelerations.empty() ? 0.0 : trajectory_speed_scale_ * trajectory_speed_scale_ * final_point.accelerations[index];
-        if ((position_limit >= 0.0 && std::abs(positions_.at(names[index]) - final_point.positions[index]) > position_limit) ||
-          (velocity_limit >= 0.0 && std::abs(velocities_.at(names[index]) - desired_velocity) > velocity_limit) ||
-          (acceleration_limit >= 0.0 && (!acceleration_available_ ||
-          std::abs(accelerations_.at(names[index]) - desired_acceleration) > acceleration_limit))) {
+        const double position_error = std::abs(positions_.at(names[index]) - final_point.positions[index]);
+        const double velocity_error = std::abs(velocities_.at(names[index]) - desired_velocity);
+        const double acceleration_error = acceleration_available_ ?
+          std::abs(accelerations_.at(names[index]) - desired_acceleration) : 0.0;
+        const bool position_pending = position_limit >= 0.0 && position_error > position_limit;
+        const bool velocity_pending = velocity_limit >= 0.0 && velocity_error > velocity_limit;
+        const bool acceleration_pending = acceleration_limit >= 0.0 &&
+          (!acceleration_available_ || acceleration_error > acceleration_limit);
+        if (position_pending || velocity_pending || acceleration_pending) {
           goal_reached = false;
-          break;
+          const double error = position_pending ? position_error :
+            (velocity_pending ? velocity_error : acceleration_error);
+          if (goal_time == 0.0 && tracking_stalled(progress, names[index], error, now) &&
+            stalled_joint.empty())
+          {
+            stalled_joint = names[index];
+            stalled_position_error = position_error;
+          }
+        } else {
+          progress.erase(names[index]);
         }
       }
     }
-    if (goal_reached) {
-      auto result = std::make_shared<FollowJointTrajectory::Result>();
-      result->error_code = FollowJointTrajectory::Result::SUCCESSFUL;
-      goal_handle->succeed(result);
+    if (!stalled_joint.empty()) {
+      abort(goal_handle, FollowJointTrajectory::Result::GOAL_TOLERANCE_VIOLATED,
+        "Arm did not settle at " + stalled_joint + " (position error " +
+        std::to_string(stalled_position_error) + " rad).");
       return;
+    }
+    if (goal_reached) {
+      {
+        std::lock_guard<std::mutex> lock(command_mutex_);
+        if (position_mode_ && control_generation_ == generation && !trajectory_cancel_requested_) {
+          auto result = std::make_shared<FollowJointTrajectory::Result>();
+          result->error_code = FollowJointTrajectory::Result::SUCCESSFUL;
+          goal_handle->succeed(result);
+          final_hold_generation_ = generation;
+          return;
+        }
+      }
+      if (interrupted()) return;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
