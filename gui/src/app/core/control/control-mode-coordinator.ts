@@ -3,7 +3,7 @@ import { Service, inject } from '@angular/core';
 import { ArmControlMode, ArmControlModeService } from './arm/arm-control-mode';
 import { ControlCommandPublisher } from './control-command-publisher';
 import { DriverControlMode, DriverControlModeService } from './drive/drive-control-mode';
-import { DriveMode, FmaColumn, FmaStateService } from '../fma/fma-state.service';
+import { ArmMode, DriveMode, FmaColumn, FmaStateService } from '../fma/fma-state.service';
 import { RosHeartbeatMonitor } from '../ros/ros-heartbeat-monitor';
 
 /** Coordinates local mode selection, connection state, and FMA mode requests. */
@@ -69,6 +69,34 @@ export class ControlModeCoordinator {
 
     this.fmaState.requestArmMode(mode);
     this.commandPublisher.publishArmMode(mode);
+  }
+
+  /** Disables Master Drive and requests sequential stowing via FMA STOWED mode. */
+  requestArmStow(): void {
+    if (this.armControlMode.enabled()) {
+      this.armControlMode.disable();
+    }
+
+    if (!this.heartbeatMonitor.roverAvailable()) return;
+
+    this.fmaState.requestArmMode(ArmMode.Stowed);
+    this.commandPublisher.publishArmMode(ArmMode.Stowed);
+  }
+
+  /** Interrupts stowing and returns control authority to the selected Arm mode. */
+  cancelArmStow(): void {
+    this.requestArmMode(this.armControlMode.mode());
+  }
+
+  /** Returns true while FMA ARM is actively stowing or confirmed STOWED. */
+  isArmStowActiveOrConfirmed(): boolean {
+    const column = this.fmaState
+      .columns()
+      .find(
+        (candidate): candidate is Extract<FmaColumn, { label: 'ARM' }> =>
+          candidate.label === 'ARM',
+      );
+    return column?.commanded === ArmMode.Stowed || column?.confirmed === ArmMode.Stowed;
   }
 
   private currentDriveModeFromRover(): DriveMode | null {

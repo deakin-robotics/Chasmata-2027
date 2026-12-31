@@ -3,6 +3,7 @@ import { Ros, Topic } from 'roslib';
 
 import { RosConnection } from '../ros/ros-connection';
 import { RosHeartbeatMonitor } from '../ros/ros-heartbeat-monitor';
+import { ArmMode } from '../fma/fma-state.service';
 import { ArmOverrideCommand } from './arm/arm-override';
 import { ArmControlMode } from './arm/arm-control-mode';
 import { DriverControlMode } from './drive/drive-control-mode';
@@ -43,7 +44,7 @@ export class ControlCommandPublisher {
     return true;
   }
 
-  publishArmMode(mode: ArmControlMode): boolean {
+  publishArmMode(mode: ArmControlMode | ArmMode.Stowed): boolean {
     if (!this.heartbeatMonitor.roverAvailable()) return false;
 
     const topic = this.getTopic('arm');

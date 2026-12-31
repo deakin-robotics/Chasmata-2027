@@ -1,5 +1,7 @@
 <app-control-panel-shell label="Arm control panel" [tabs]="tabs" [(activeTab)]="activeTab">
   @if (activeTab() === 'master') {
     <app-arm-master-page />
+  } @else if (activeTab() === 'presets') {
+    <app-arm-presets-page />
   }
 </app-control-panel-shell>

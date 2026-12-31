@@ -1,0 +1,19 @@
+<section class="presets-page" aria-label="Arm preset actions">
+  <app-status-indicator
+    class="stow-status"
+    label="Stow Status"
+    [status]="stowStatus().label"
+    [tone]="stowStatus().tone"
+    [spinner]="stowStatus().spinner"
+  />
+
+  <app-two-step-action-button
+    class="stow-button"
+    label="Stow Arm"
+    actionLabel="Stow"
+    [status]="isStowing() ? 'active' : 'idle'"
+    [disabled]="!roverOnline()"
+    (activated)="startStow()"
+    (deactivated)="cancelStow()"
+  />
+</section>

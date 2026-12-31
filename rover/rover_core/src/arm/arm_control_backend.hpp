@@ -43,6 +43,9 @@ private:
     const std::map<std::string, double> & velocities);
   bool publish_trajectory_command(const std::map<std::string, double> & positions, uint64_t generation);
   void stop_trajectory_commands_locked();
+  void start_stow(uint64_t generation);
+  void execute_stow(uint64_t generation);
+  void join_stow_worker();
   void publish_orientation_lock_state();
   std::mutex joints_mutex_;
   std::map<std::string, double> positions_;
@@ -66,10 +69,15 @@ private:
   std::mutex trajectory_mutex_;
   struct TrajectoryWorker { std::thread thread; std::shared_ptr<std::atomic<bool>> finished; };
   std::vector<TrajectoryWorker> trajectory_workers_;
+  std::thread stow_worker_;
+  std::optional<bool> stow_result_;
+  bool stow_active_{false};
   std::atomic<bool> stopping_{false};
   rclcpp::Node & node_;
   double trajectory_speed_scale_;
   std::array<double, 6> manual_speeds_{};
+  std::map<std::string, double> stow_positions_;
+  std::vector<std::string> stow_joint_order_;
   std::chrono::steady_clock::duration delay_;
   std::optional<std::chrono::steady_clock::time_point> due_;
   std::string requested_mode_, arm_mode_;
