@@ -38,7 +38,7 @@ protected:
     executor.add_node(hardware.node);
     params.hardware_info.name = "test_arm";
     params.hardware_info.type = "system";
-    params.hardware_info.hardware_parameters = {{"can_interface", "can0"}, {"motion_enabled", "true"}};
+    params.hardware_info.hardware_parameters = {{"can_interface", "can0"}};
     params.hardware_info.original_xml =
       R"(<robot name="arm"><link name="a"/><link name="b"/><link name="c"/>
       <joint name="joint_1" type="revolute"><parent link="a"/><child link="b"/><limit lower="-1.0" upper="1.0" effort="1" velocity="1"/></joint>
@@ -48,7 +48,6 @@ protected:
       joint.name = "joint_" + std::to_string(id);
       params.hardware_info.joints.push_back(joint);
       params.hardware_info.hardware_parameters[joint.name + "_can_id"] = std::to_string(id);
-      params.hardware_info.hardware_parameters[joint.name + "_folded_reference_rad"] = "0.0";
     }
     ASSERT_EQ(hardware.on_init(params), hardware_interface::CallbackReturn::SUCCESS);
     ASSERT_EQ(hardware.on_configure(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::SUCCESS);
@@ -58,7 +57,8 @@ protected:
     estop = hardware.node->create_publisher<std_msgs::msg::Bool>("/estop", 10);
     tx = hardware.node->create_subscription<can_msgs::msg::Frame>("/socketcan_bridge/tx", 100,
       [this](const can_msgs::msg::Frame &frame) {
-        if (frame.dlc == 5 && (frame.data[0] == 0xC1 || frame.data[0] == 0xC2)) frames.push_back(frame);
+        if (frame.dlc == 5 && (frame.data[0] == 0xB2 || frame.data[0] == 0xC1 || frame.data[0] == 0xC2))
+          frames.push_back(frame);
       });
     status_sub = hardware.node->create_subscription<shared_telemetry_interfaces::msg::ArmControlStatus>(
       "/arm/control/status", 10, [this](const shared_telemetry_interfaces::msg::ArmControlStatus &message) { status = message; });
@@ -215,9 +215,203 @@ TEST_F(ArmCommandTest, EStopStillInhibitsSharedTopicCommands) {
   EXPECT_TRUE(status.motion_inhibited);
 }
 
-TEST_F(ArmCommandTest, NoLongerExposesHandoffOrTrajectoryGateServices) {
+TEST_F(ArmCommandTest, PartialCommandHoldsUncommandedJointAtMeasuredPosition) {
+  // Move joint_1 encoder away from its startup angle (0x0518).
+  encoder_count = 0x0100;
+  run(80ms);
+  const double moved_angle_rad = (static_cast<double>(encoder_count) / 16384.0) * 2.0 * M_PI;
+  const int32_t expected_counts = static_cast<int32_t>(
+      static_cast<float>(moved_angle_rad * 180.0 / M_PI) / 360.0f * 16384.0f);
+
+  // Command only joint_2; joint_1 must hold its current angle, not revert to startup.
+  shared_arm_interfaces::msg::ArmJointCommand position;
+  position.position_joint_names = {"joint_2"};
+  position.positions = {0.5};
+  commands->publish(position);
+  run(100ms);
+
+  const auto hold_frame = latest(1, 0xC2);
+  ASSERT_EQ(hold_frame.id, 1u);
+  EXPECT_EQ(hold_frame.data[0], 0xC2);
+  EXPECT_NEAR(speed_value(hold_frame), expected_counts, 2);
+}
+
+TEST_F(ArmCommandTest, PositionCommandRecoversJointSlightlyOutsideLimits) {
+  // Move joint_1 slightly past its lower limit (-1.0 rad) while staying tracked.
+  encoder_count = static_cast<uint16_t>((2.0 * M_PI - 0.95) * 16384.0 / (2.0 * M_PI));
+  run(60ms);
+  encoder_count = static_cast<uint16_t>((2.0 * M_PI - 1.05) * 16384.0 / (2.0 * M_PI));
+  run(60ms);
+  ASSERT_TRUE(status.feedback_fresh);
+  ASSERT_FALSE(status.controller_ready);
+  ASSERT_TRUE(status.direct_ready);
+
+  // Sending a valid inward position target (0.0 rad) must emit 0xC2 to recover it.
+  frames.clear();
+  shared_arm_interfaces::msg::ArmJointCommand recover;
+  recover.position_joint_names = {"joint_1"};
+  recover.positions = {0.0};
+  commands->publish(recover);
+  run(80ms);
+
+  const auto pos_frame = latest(1, 0xC2);
+  EXPECT_EQ(pos_frame.id, 1u);
+  EXPECT_EQ(pos_frame.data[0], 0xC2);
+}
+
+TEST_F(ArmCommandTest, ConfiguresPositionModeMaxSpeedOnStartupReady) {
+  // URDF max_velocity is 1.0 rad/s -> 9.5493 RPM * 1.2 = 11.459 RPM -> 1146 (0.01 RPM).
+  for (uint32_t id : {1u, 2u}) {
+    const auto frame = latest(id, 0xB2);
+    ASSERT_EQ(frame.id, id);
+    ASSERT_EQ(frame.data[0], 0xB2);
+    EXPECT_NEAR(speed_value(frame), 1146, 2);
+  }
+}
+
+TEST_F(ArmCommandTest, RepeatedPositionCommandsContinueSlewingInsteadOfResetting) {
+  // Stream the same distant position target on every cycle while encoder feedback
+  // stays stationary (simulating motor lag). The commanded 0xC2 counts must keep
+  // advancing toward the target rather than resetting to the measured position.
+  shared_arm_interfaces::msg::ArmJointCommand position;
+  position.position_joint_names = {"joint_2"};
+  position.positions = {1.0};
+
+  frames.clear();
+  for (int i = 0; i < 6; ++i) {
+    commands->publish(position);
+    cycle();
+  }
+
+  std::vector<int32_t> counts;
+  for (const auto &frame : frames) {
+    if (frame.id == 2u && frame.data[0] == 0xC2) {
+      counts.push_back(speed_value(frame));
+    }
+  }
+  ASSERT_GE(counts.size(), 4u);
+  EXPECT_GT(counts.back(), counts.front());
+}
+
+TEST_F(ArmCommandTest, NoLongerExposesLegacyServices) {
   const auto services = hardware.node->get_service_names_and_types();
   EXPECT_EQ(services.count("/arm/control/handoff"), 0u);
   EXPECT_EQ(services.count("/arm/control/trajectory_gate"), 0u);
+  EXPECT_EQ(services.count("/arm/confirm_folded_pose"), 0u);
+}
+
+TEST(MultiTurnZeroOriginTest, StartsReadyWithZeroOriginMultiTurnFeedbackAndScalesCommands) {
+  constexpr double kCountsPerRadian = 16384.0 / (2.0 * M_PI);
+  TestHardware hardware;
+  rclcpp::executors::SingleThreadedExecutor executor;
+  hardware.node = std::make_shared<rclcpp::Node>("arm_multiturn_test");
+  executor.add_node(hardware.node);
+
+  hardware_interface::HardwareComponentInterfaceParams params;
+  params.hardware_info.name = "test_arm";
+  params.hardware_info.type = "system";
+  params.hardware_info.hardware_parameters = {
+      {"can_interface", "can0"},
+      {"joint_1_can_id", "1"},
+      {"joint_2_can_id", "2"},
+      {"joint_1_motor_turns_per_joint_turn", "-36.0"},
+      {"joint_2_motor_turns_per_joint_turn", "48.0"},
+  };
+  params.hardware_info.original_xml =
+      R"(<robot name="arm"><link name="a"/><link name="b"/><link name="c"/>
+      <joint name="joint_1" type="revolute"><parent link="a"/><child link="b"/><limit lower="-1.0" upper="1.0" effort="1" velocity="1"/></joint>
+      <joint name="joint_2" type="revolute"><parent link="b"/><child link="c"/><limit lower="-1.0" upper="1.0" effort="1" velocity="1"/></joint></robot>)";
+  for (unsigned id = 1; id <= 2; ++id) {
+    hardware_interface::ComponentInfo joint;
+    joint.name = "joint_" + std::to_string(id);
+    params.hardware_info.joints.push_back(joint);
+  }
+
+  ASSERT_EQ(hardware.on_init(params), hardware_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(hardware.on_configure(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::SUCCESS);
+
+  auto feedback = hardware.node->create_publisher<can_msgs::msg::Frame>("/socketcan_bridge/rx", 100);
+  auto commands = hardware.node->create_publisher<shared_arm_interfaces::msg::ArmJointCommand>(
+      "/arm/driver/joint_commands", 10);
+  auto estop = hardware.node->create_publisher<std_msgs::msg::Bool>("/estop", 10);
+
+  std::vector<can_msgs::msg::Frame> frames;
+  auto tx = hardware.node->create_subscription<can_msgs::msg::Frame>(
+      "/socketcan_bridge/tx", 100, [&](const can_msgs::msg::Frame &frame) {
+        if (frame.dlc == 5 && frame.data[0] == 0xC2) frames.push_back(frame);
+      });
+  shared_telemetry_interfaces::msg::ArmControlStatus status;
+  auto status_sub = hardware.node->create_subscription<shared_telemetry_interfaces::msg::ArmControlStatus>(
+      "/arm/control/status", 10, [&](const shared_telemetry_interfaces::msg::ArmControlStatus &message) {
+        status = message;
+      });
+  auto states = hardware.export_state_interfaces();
+
+  ASSERT_EQ(hardware.on_activate(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::SUCCESS);
+
+  const int32_t j1_counts = 0;
+  const int32_t j2_counts = 16384; // 1 motor turn / 48 = 2*pi/48 rad
+  auto timer = hardware.node->create_wall_timer(20ms, [&] {
+    std_msgs::msg::Bool heartbeat;
+    heartbeat.data = false;
+    estop->publish(heartbeat);
+    for (unsigned id = 1; id <= 2; ++id) {
+      const int32_t mc = id == 1 ? j1_counts : j2_counts;
+      const uint32_t bits = static_cast<uint32_t>(mc);
+      can_msgs::msg::Frame frame;
+      frame.id = id;
+      frame.dlc = 7;
+      frame.data = {0xA3, 0, 0, static_cast<uint8_t>(bits & 0xff),
+                    static_cast<uint8_t>((bits >> 8) & 0xff),
+                    static_cast<uint8_t>((bits >> 16) & 0xff),
+                    static_cast<uint8_t>((bits >> 24) & 0xff), 0};
+      feedback->publish(frame);
+      frame.dlc = 8;
+      frame.data = {0xA4, 0, 0, 0, 0, 0, 0, 0};
+      feedback->publish(frame);
+      frame.data = {0xAE, 0x60, 0x09, 0, 0, 0, 0, 0};
+      feedback->publish(frame);
+    }
+  });
+
+  auto run = [&](std::chrono::milliseconds duration) {
+    const auto end = std::chrono::steady_clock::now() + duration;
+    do {
+      executor.spin_all(5ms);
+      hardware.read(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.02));
+      hardware.write(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.02));
+      executor.spin_all(5ms);
+      std::this_thread::sleep_for(5ms);
+    } while (std::chrono::steady_clock::now() < end);
+  };
+
+  run(650ms);
+  EXPECT_TRUE(status.feedback_fresh);
+  EXPECT_TRUE(status.controller_ready);
+  EXPECT_EQ(status.reason, "motion inhibited");
+  ASSERT_TRUE(states[2].get_optional().has_value());
+  EXPECT_NEAR(states[2].get_optional().value(), static_cast<double>(j2_counts) / (48.0 * kCountsPerRadian), 1e-6);
+
+  shared_arm_interfaces::msg::ArmJointCommand cmd;
+  cmd.position_joint_names = {"joint_1"};
+  cmd.positions = {0.01};
+  commands->publish(cmd);
+  run(100ms);
+
+  auto found = std::find_if(frames.rbegin(), frames.rend(),
+                            [](const can_msgs::msg::Frame &frame) { return frame.id == 1u; });
+  ASSERT_NE(found, frames.rend());
+  const auto &last = *found;
+  EXPECT_EQ(last.id, 1u);
+  const int32_t sent_counts = static_cast<int32_t>(
+      uint32_t(last.data[1]) | (uint32_t(last.data[2]) << 8) |
+      (uint32_t(last.data[3]) << 16) | (uint32_t(last.data[4]) << 24));
+  const int32_t expected_counts = static_cast<int32_t>(std::llround(0.01 * -36.0 * kCountsPerRadian));
+  EXPECT_NEAR(sent_counts, expected_counts, 2);
+
+  timer.reset();
+  hardware.on_deactivate(rclcpp_lifecycle::State());
+  executor.spin_some();
+  executor.remove_node(hardware.node);
 }
 

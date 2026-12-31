@@ -14,6 +14,30 @@ ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
       std::any_of(speeds.begin(), speeds.end(), [](double speed) { return !std::isfinite(speed) || speed <= 0.0; }))
     throw std::invalid_argument("arm_manual_speed_rad_s must contain six positive finite values");
   std::copy(speeds.begin(), speeds.end(), manual_speeds_.begin());
+  const auto stow_targets = node_.declare_parameter<std::vector<double>>(
+    "arm_stow_positions_rad", std::vector<double>(6, 0.0));
+  if (stow_targets.size() != kJointNames.size())
+    throw std::invalid_argument("arm_stow_positions_rad must contain six values");
+  for (size_t i = 0; i < kJointNames.size(); ++i) {
+    const auto limit = kJointLimits.at(kJointNames[i]);
+    if (!std::isfinite(stow_targets[i]) || stow_targets[i] < limit.first || stow_targets[i] > limit.second)
+      throw std::invalid_argument("arm_stow_positions_rad value is non-finite or outside joint limits");
+    stow_positions_[kJointNames[i]] = stow_targets[i];
+  }
+  const auto stow_order = node_.declare_parameter<std::vector<std::string>>(
+    "arm_stow_joint_order",
+    std::vector<std::string>{"roll_joint", "pitch_joint", "yaw_joint", "elbow_joint", "base_joint", "shoulder_joint"});
+  const std::set<std::string> stow_order_set(stow_order.begin(), stow_order.end());
+  if (stow_order.size() != kJointNames.size() || stow_order_set != kAllJoints)
+    throw std::invalid_argument("arm_stow_joint_order must be a permutation of all six arm joints");
+  stow_joint_order_ = stow_order;
+  stow_shoulder_clearance_rad_ = node_.declare_parameter<double>(
+    "arm_stow_shoulder_clearance_rad", 1.5707963267948966);
+  const auto shoulder_limit = kJointLimits.at("shoulder_joint");
+  if (!std::isfinite(stow_shoulder_clearance_rad_) ||
+      stow_shoulder_clearance_rad_ < shoulder_limit.first ||
+      stow_shoulder_clearance_rad_ > shoulder_limit.second)
+    throw std::invalid_argument("arm_stow_shoulder_clearance_rad is non-finite or outside shoulder_joint limits");
   for (const auto * name : kJointNames) { positions_[name] = 0.0; velocities_[name] = 0.0; }
   orientation_lock_state_publisher_ = node_.create_publisher<std_msgs::msg::Bool>(
     "/arm/ik/orientation_lock/state", rclcpp::QoS(1).reliable().transient_local());
@@ -29,12 +53,14 @@ ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
       {
         std::lock_guard<std::mutex> lock(command_mutex_);
         const bool lock_changed = orientation_locked_.exchange(message->data) != message->data;
-        if (lock_changed) {
-          ++control_generation_;
-          if (trajectory_reserved_) stop_trajectory_commands_locked();
-        }
-        if (message->data || lock_changed) {
-          publish_joint_command_locked({}, {{"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
+        if (!stow_active_) {
+          if (lock_changed) {
+            ++control_generation_;
+            if (trajectory_reserved_) stop_trajectory_commands_locked();
+          }
+          if (message->data || lock_changed) {
+            publish_joint_command_locked({}, {{"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
+          }
         }
       }
       publish_orientation_lock_state();
@@ -47,19 +73,61 @@ ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
 }
 void ArmControlBackend::request_mode(const std::string & mode)
 {
-  requested_mode_ = mode;
-  due_ = std::chrono::steady_clock::now() + delay_;
-}
-void ArmControlBackend::cancel_mode_request() { due_.reset(); }
-std::optional<bool> ArmControlBackend::take_mode_result()
-{
-  if (!due_ || std::chrono::steady_clock::now() < *due_) return std::nullopt;
-  due_.reset();
+  std::optional<uint64_t> stow_gen;
   {
     std::lock_guard<std::mutex> lock(command_mutex_);
-    if (arm_mode_ == requested_mode_) return true;
-    arm_mode_ = requested_mode_;
-    position_mode_ = arm_mode_ == "POSITION";
+    if (mode == "STOWED") {
+      requested_mode_ = mode;
+      due_.reset();
+      position_mode_ = false;
+      ++control_generation_;
+      stow_gen = control_generation_;
+      stow_result_.reset();
+      stow_active_ = true;
+    } else {
+      if (stow_active_ || requested_mode_ == "STOWED") {
+        ++control_generation_;
+        stow_result_.reset();
+        stow_active_ = false;
+        stop_trajectory_commands_locked();
+      }
+      requested_mode_ = mode;
+      due_ = std::chrono::steady_clock::now() + delay_;
+    }
+  }
+  if (stow_gen) {
+    start_stow(*stow_gen);
+  }
+}
+void ArmControlBackend::cancel_mode_request()
+{
+  std::lock_guard<std::mutex> lock(command_mutex_);
+  due_.reset();
+  if (stow_active_) {
+    ++control_generation_;
+    stow_result_.reset();
+    stow_active_ = false;
+    stop_trajectory_commands_locked();
+  }
+}
+std::optional<bool> ArmControlBackend::take_mode_result()
+{
+  std::string mode;
+  {
+    std::lock_guard<std::mutex> lock(command_mutex_);
+    if (requested_mode_ == "STOWED") {
+      if (!stow_result_) return std::nullopt;
+      const bool ok = *stow_result_;
+      stow_result_.reset();
+      return ok;
+    }
+    if (!due_ || std::chrono::steady_clock::now() < *due_) return std::nullopt;
+    due_.reset();
+    mode = requested_mode_;
+    const bool target_position_mode = mode == "POSITION";
+    if (arm_mode_ == mode && position_mode_ == target_position_mode) return true;
+    arm_mode_ = mode;
+    position_mode_ = target_position_mode;
     ++control_generation_;
     publish_joint_command_locked({}, {{"base_joint", 0.0}, {"shoulder_joint", 0.0}, {"elbow_joint", 0.0},
       {"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});

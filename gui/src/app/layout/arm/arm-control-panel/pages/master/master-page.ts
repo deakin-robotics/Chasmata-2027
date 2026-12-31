@@ -75,6 +75,10 @@ export class ArmMasterPage {
         return;
       }
 
+      if (this.controlModeCoordinator.isArmStowActiveOrConfirmed()) {
+        return;
+      }
+
       const targetMode = baseStationAvailable ? ArmMode.Position : ArmMode.Manual;
       if (targetMode === this.lastRequestedArmMode) return;
 

@@ -10,6 +10,7 @@ void ArmControlBackend::on_joy(const sensor_msgs::msg::Joy & message)
   }
   if (std::any_of(message.buttons.begin(), message.buttons.end(), [](int32_t value) { return value != 0 && value != 1; })) return;
   std::lock_guard<std::mutex> lock(command_mutex_);
+  if (stow_active_ || arm_mode_ == "STOWED") return;
   last_joy_time_ = std::chrono::steady_clock::now();
   if (arm_mode_ == "MANUAL") {
     const bool gimbal_held = message.buttons.size() > 4 && message.buttons[4] > 0;

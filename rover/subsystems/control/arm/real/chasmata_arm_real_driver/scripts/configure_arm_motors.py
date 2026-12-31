@@ -96,9 +96,6 @@ def validate(record, joint, used):
     scale = record["motor_turns_per_joint_turn"]
     if not math.isfinite(scale) or not scale:
         raise ValueError(f"{name} requires a finite nonzero signed motor-to-joint ratio")
-    lower, upper = limits(joint)
-    if not lower <= record["folded_reference_rad"] <= upper:
-        raise ValueError(f"Folded angle for {name} must be within [{lower}, {upper}] radians")
 
 
 def commission(template, directory, interface):
@@ -133,16 +130,12 @@ def commission(template, directory, interface):
         print(json.dumps(record, indent=2))
         if address in used:
             raise ValueError(f"CAN ID 0x{address:02X} already belongs to {used[address]}")
-        lower, upper = limits(joint)
         record["joint"] = name
         record["motor_turns_per_joint_turn"] = float(input(
             "Verified CAN motor turns per positive joint turn (include direction sign): "))
-        record["folded_reference_rad"] = float(input(
-            f"Joint angle in the physically folded pose [{lower}, {upper}] radians: "))
         validate(record, joint, used)
         print(f"{name} = 0x{address:02X}, reported ratio {record['reported_gear_ratio']}, "
-              f"signed scale {record['motor_turns_per_joint_turn']}, "
-              f"folded {record['folded_reference_rad']} rad")
+              f"signed scale {record['motor_turns_per_joint_turn']}")
         if input("Type yes to save this mapping: ").strip().lower() != "yes":
             raise ValueError(f"{name} was not confirmed")
         save_new(directory / f"{name}.json", json.dumps(record, indent=2).encode() + b"\n")
@@ -150,15 +143,13 @@ def commission(template, directory, interface):
         used[address] = name
     for name, record in records.items():
         hardware.find(f"param[@name='{name}_can_id']").text = hex(record["can_id"])
-        for key in ("folded_reference_rad", "motor_turns_per_joint_turn"):
-            param = ET.SubElement(hardware, "param", name=f"{name}_{key}")
-            param.text = str(record[key])
+        param = ET.SubElement(hardware, "param", name=f"{name}_motor_turns_per_joint_turn")
+        param.text = str(record["motor_turns_per_joint_turn"])
     hardware.find("param[@name='can_interface']").text = interface
-    hardware.find("param[@name='motion_enabled']").text = "false"
     ET.indent(model)
     save_new(output, ET.tostring(model.getroot(), encoding="utf-8", xml_declaration=True))
-    print(f"Profile saved to {output.resolve()}. Connect all motors, support the folded arm, "
-          "launch with this URDF, assert E-stop, then call /arm/confirm_folded_pose.")
+    print(f"Profile saved to {output.resolve()}. Zero each motor via can-utils so count 0 matches 0.0 rad, "
+          "then launch with this URDF.")
 
 
 def main():

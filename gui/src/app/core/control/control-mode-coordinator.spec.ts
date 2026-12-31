@@ -11,11 +11,13 @@ import { RosHeartbeatMonitor } from '../ros/ros-heartbeat-monitor';
 
 describe('ControlModeCoordinator', () => {
   let connected: ReturnType<typeof signal<boolean>>;
+  let baseStationAvailable: ReturnType<typeof signal<boolean>>;
   let publishDriveMode: ReturnType<typeof vi.fn>;
   let publishArmMode: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     connected = signal(false);
+    baseStationAvailable = signal(true);
     const client = signal(null);
     publishDriveMode = vi.fn();
     publishArmMode = vi.fn();
@@ -30,7 +32,10 @@ describe('ControlModeCoordinator', () => {
         },
         {
           provide: RosHeartbeatMonitor,
-          useValue: { roverAvailable: connected.asReadonly() },
+          useValue: {
+            roverAvailable: connected.asReadonly(),
+            baseStationAvailable: baseStationAvailable.asReadonly(),
+          },
         },
         {
           provide: ControlCommandPublisher,
@@ -172,6 +177,33 @@ describe('ControlModeCoordinator', () => {
 
     expect(getColumn(fmaState, 'ARM')?.commanded).toBe(ArmMode.Manual);
     expect(publishArmMode).toHaveBeenCalledWith(ArmMode.Manual);
+  });
+
+  it('switches to Manual, disables Master Drive on stow, then re-enables and returns to Position when stowed', () => {
+    const coordinator = TestBed.inject(ControlModeCoordinator);
+    const armControlMode = TestBed.inject(ArmControlModeService);
+    const fmaState = TestBed.inject(FmaStateService);
+    const disableSpy = vi.spyOn(armControlMode, 'disable');
+    const enableSpy = vi.spyOn(armControlMode, 'enable').mockReturnValue(true);
+    vi.spyOn(armControlMode, 'enabled').mockReturnValue(true);
+
+    connected.set(true);
+    baseStationAvailable.set(true);
+    coordinator.requestArmMode(ArmMode.Position);
+    expect(armControlMode.mode()).toBe(ArmMode.Position);
+
+    coordinator.requestArmStow();
+
+    expect(armControlMode.mode()).toBe(ArmMode.Manual);
+    expect(disableSpy).toHaveBeenCalledTimes(1);
+    expect(publishArmMode).toHaveBeenLastCalledWith(ArmMode.Stowed);
+
+    fmaState.confirmArmMode(ArmMode.Stowed);
+    TestBed.flushEffects();
+
+    expect(enableSpy).toHaveBeenCalledTimes(1);
+    expect(armControlMode.mode()).toBe(ArmMode.Position);
+    expect(publishArmMode).toHaveBeenLastCalledWith(ArmMode.Position);
   });
 });
 

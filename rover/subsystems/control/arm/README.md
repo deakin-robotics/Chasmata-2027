@@ -101,7 +101,6 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](real/chasma
 | `/arm/ik/orientation_lock/state` | `std_msgs/msg/Bool` | Rover Core's effective lock state for BaseStation MoveIt coordination |
 | `/estop` | `std_msgs/msg/Bool` | Live stop state; clear heartbeat expires after 500 ms |
 | `/arm/rearm` | `std_srvs/srv/Trigger` | Rover Core's backend-neutral recovery service; forwards to the selected driver's `/arm/driver/rearm` |
-| `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Physically confirm calibrated encoder turn after feedback loss |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Core trajectory action; generated setpoints use the shared command topic |
 | `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz joint position and velocity feedback for Rover, GUI, and MoveIt |
 | `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate at 1 Hz and immediate fault/safety changes |
@@ -117,7 +116,7 @@ The driver latches inhibition on E-stop assertion or heartbeat loss after the fi
 
 Rover Core validates trajectory bounds. The driver independently applies configured joint limits and slew limits to every received position setpoint.
 
-An unresolved encoder position allows direct speed with fresh feedback and blocks position control for the affected joint. After encoder feedback is lost, the driver retains its prior turn reference and resumes tracking at the closest equivalent angle when feedback returns. The folded-pose confirmation service restores a calibrated turn reference after a physical check.
+An unresolved encoder position allows direct speed with fresh feedback and blocks position control for the affected joint. After encoder feedback is lost, the driver retains its prior turn reference and resumes tracking at the closest equivalent angle when feedback returns. For profiles with `*_motor_turns_per_joint_turn`, multi-turn count `0` (`0xA3`) maps directly to `0.0 rad` (zero motors via `can-utils`).
 
 ## Package layout
 

@@ -36,6 +36,16 @@ cd rover/rover_core
 docker compose up --build prod
 ```
 
+To continuously publish a simulated clear E-stop state, run this from a
+sourced ROS terminal:
+
+```bash
+ros2 topic pub --rate 10 /estop std_msgs/msg/Bool '{data: false}'
+```
+
+Stop the publisher with `Ctrl+C`. This simulates the E-stop state; it does not
+read a physical E-stop.
+
 ## Local development
 
 On Docker Desktop, enable host networking (version 4.34 or newer). Create the

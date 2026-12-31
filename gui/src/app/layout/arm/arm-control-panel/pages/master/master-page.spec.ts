@@ -82,6 +82,7 @@ describe('ArmMasterPage', () => {
             prepareArmModeRequest: vi.fn(),
             requestArmMode,
             selectArmMode,
+            isArmStowActiveOrConfirmed: vi.fn(() => false),
           },
         },
       ],

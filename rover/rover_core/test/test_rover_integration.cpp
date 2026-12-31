@@ -375,6 +375,7 @@ TEST_F(RoverIntegrationTest, PublishesHeartbeatJointStateAndFmaAcknowledgement)
   command.positions = {0.4, 9.0};
   command_publisher_->publish(command);
   ASSERT_TRUE(wait_for([this] { return joint(latest_joints(), "base_joint") == 0.4; }, 1s));
+  ASSERT_TRUE(wait_for([this] { return std::abs(joint(latest_joints(), "shoulder_joint") - 3.2288) < 1e-9; }, 5s));
   EXPECT_NEAR(joint(latest_joints(), "shoulder_joint"), 3.2288, 1e-9);
 
   request_arm_mode("position");
@@ -514,5 +515,220 @@ TEST_F(RoverIntegrationTest, StopsTrajectoryWorkersWhenNodeIsDestroyed)
   const auto start = std::chrono::steady_clock::now();
   rover_.reset();
   EXPECT_LT(std::chrono::steady_clock::now() - start, 2s);
+}
+
+TEST_F(RoverIntegrationTest, StowsSequentiallyFromJ6ToJ1AndConfirmsStowed)
+{
+  // Move base_joint, shoulder_joint, and roll_joint away from 0.0 rad first.
+  shared_arm_interfaces::msg::ArmJointCommand setup_cmd;
+  setup_cmd.position_joint_names = {"base_joint", "shoulder_joint", "roll_joint"};
+  setup_cmd.positions = {0.5, 0.5, 0.5};
+  ASSERT_TRUE(wait_for([&] {
+    command_publisher_->publish(setup_cmd);
+    const auto & s = latest_joints();
+    return std::abs(joint(s, "base_joint") - 0.5) < 0.03 &&
+           std::abs(joint(s, "shoulder_joint") - 0.5) < 0.03 &&
+           std::abs(joint(s, "roll_joint") - 0.5) < 0.03;
+  }, 3s));
+
+  bool saw_roll_zero_while_base_held = false;
+  bool saw_shoulder_zero_before_clearance = false;
+  bool saw_shoulder_clearance_before_base_zero = false;
+  bool saw_base_zero_while_shoulder_at_clearance = false;
+  bool saw_shoulder_zero_after_base_zero = false;
+  constexpr double kHalfPi = 1.5707963267948966;
+  auto cmd_sub = client_->create_subscription<shared_arm_interfaces::msg::ArmJointCommand>(
+    "/arm/driver/joint_commands", 10,
+    [&](const shared_arm_interfaces::msg::ArmJointCommand & msg) {
+      double roll_cmd = 999.0;
+      double shoulder_cmd = 999.0;
+      double base_cmd = 999.0;
+      for (size_t i = 0; i < msg.position_joint_names.size(); ++i) {
+        if (msg.position_joint_names[i] == "roll_joint") roll_cmd = msg.positions[i];
+        if (msg.position_joint_names[i] == "shoulder_joint") shoulder_cmd = msg.positions[i];
+        if (msg.position_joint_names[i] == "base_joint") base_cmd = msg.positions[i];
+      }
+      if (roll_cmd == 0.0 && std::abs(base_cmd - 0.5) < 0.05) {
+        saw_roll_zero_while_base_held = true;
+      }
+      if (!saw_shoulder_clearance_before_base_zero && shoulder_cmd == 0.0) {
+        saw_shoulder_zero_before_clearance = true;
+      }
+      if (std::abs(shoulder_cmd - kHalfPi) < 0.05 && std::abs(base_cmd - 0.5) < 0.05) {
+        saw_shoulder_clearance_before_base_zero = true;
+      }
+      if (base_cmd == 0.0 && std::abs(shoulder_cmd - kHalfPi) < 0.05) {
+        saw_base_zero_while_shoulder_at_clearance = true;
+      }
+      if (saw_base_zero_while_shoulder_at_clearance && base_cmd == 0.0 && shoulder_cmd == 0.0) {
+        saw_shoulder_zero_after_base_zero = true;
+      }
+    });
+
+  request_arm_mode("STOWED");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.confirmed == "STOWED"; }, 12s));
+  EXPECT_TRUE(saw_roll_zero_while_base_held);
+  EXPECT_FALSE(saw_shoulder_zero_before_clearance);
+  EXPECT_TRUE(saw_shoulder_clearance_before_base_zero);
+  EXPECT_TRUE(saw_base_zero_while_shoulder_at_clearance);
+  EXPECT_TRUE(saw_shoulder_zero_after_base_zero);
+  const auto & s = latest_joints();
+  EXPECT_NEAR(joint(s, "roll_joint"), 0.0, 0.04);
+  EXPECT_NEAR(joint(s, "shoulder_joint"), 0.0, 0.04);
+  EXPECT_NEAR(joint(s, "base_joint"), 0.0, 0.04);
+}
+
+TEST_F(RoverIntegrationTest, CancelsStowMidSequenceWhenManualRequested)
+{
+  shared_arm_interfaces::msg::ArmJointCommand setup_cmd;
+  setup_cmd.position_joint_names = {"base_joint", "roll_joint"};
+  setup_cmd.positions = {0.8, 0.8};
+  ASSERT_TRUE(wait_for([&] {
+    command_publisher_->publish(setup_cmd);
+    const auto & s = latest_joints();
+    return std::abs(joint(s, "base_joint") - 0.8) < 0.03 &&
+           std::abs(joint(s, "roll_joint") - 0.8) < 0.03;
+  }, 3s));
+
+  request_arm_mode("STOWED");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.pending == "STOWED"; }, 2s));
+  request_arm_mode("MANUAL");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.confirmed == "MANUAL"; }, 2s));
+  EXPECT_GT(std::abs(joint(latest_joints(), "base_joint")), 0.2);
+}
+
+TEST_F(RoverIntegrationTest, RejectsStowWhenArmDriverReportsFault)
+{
+  auto fault_client = client_->create_client<chasmata_arm_mock_driver::srv::SetFault>("/mock/arm/set_fault");
+  ASSERT_TRUE(fault_client->wait_for_service(2s));
+  auto req = std::make_shared<chasmata_arm_mock_driver::srv::SetFault::Request>();
+  req->motor_id = 1;
+  req->fault_bits = 4;
+  auto fut = fault_client->async_send_request(req);
+  ASSERT_TRUE(wait_for([&] { return fut.wait_for(0s) == std::future_status::ready; }, 2s));
+  std::this_thread::sleep_for(100ms);
+
+  request_arm_mode("STOWED");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.rejected == "STOWED"; }, 3s));
+}
+
+TEST_F(RoverIntegrationTest, IgnoresJoystickWhileStowIsActive)
+{
+  request_arm_mode("MANUAL");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.confirmed == "MANUAL"; }, 2s));
+
+  shared_arm_interfaces::msg::ArmJointCommand setup_cmd;
+  setup_cmd.position_joint_names = {"roll_joint"};
+  setup_cmd.positions = {0.4};
+  ASSERT_TRUE(wait_for([&] {
+    command_publisher_->publish(setup_cmd);
+    return std::abs(joint(latest_joints(), "roll_joint") - 0.4) < 0.03;
+  }, 3s));
+
+  request_arm_mode("STOWED");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.pending == "STOWED"; }, 2s));
+
+  bool saw_nonzero_velocity_during_stow = false;
+  auto cmd_sub = client_->create_subscription<shared_arm_interfaces::msg::ArmJointCommand>(
+    "/arm/driver/joint_commands", 10,
+    [&](const shared_arm_interfaces::msg::ArmJointCommand & msg) {
+      for (double v : msg.velocities) {
+        if (std::abs(v) > 1e-6) saw_nonzero_velocity_during_stow = true;
+      }
+    });
+
+  sensor_msgs::msg::Joy joy;
+  joy.axes = {0.8f, 0.8f, 0.0f, 0.0f, 0.8f, 0.0f, 0.8f, 0.8f, 0.0f, 0.5f};
+  joy.buttons = {0, 0, 0, 0, 0};
+  ASSERT_TRUE(wait_for([&] {
+    joy_publisher_->publish(joy);
+    return latest_fma().arm.confirmed == "STOWED";
+  }, 12s));
+  EXPECT_FALSE(saw_nonzero_velocity_during_stow);
+  EXPECT_NEAR(joint(latest_joints(), "roll_joint"), 0.0, 0.04);
+}
+
+TEST_F(RoverIntegrationTest, RestoresPositionAuthorityAfterCanceledStowFromPosition)
+{
+  request_arm_mode("POSITION");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.confirmed == "POSITION"; }, 2s));
+
+  shared_arm_interfaces::msg::ArmJointCommand setup_cmd;
+  setup_cmd.position_joint_names = {"base_joint", "roll_joint"};
+  setup_cmd.positions = {0.6, 0.6};
+  ASSERT_TRUE(wait_for([&] {
+    command_publisher_->publish(setup_cmd);
+    const auto & s = latest_joints();
+    return std::abs(joint(s, "base_joint") - 0.6) < 0.03 &&
+           std::abs(joint(s, "roll_joint") - 0.6) < 0.03;
+  }, 3s));
+
+  request_arm_mode("STOWED");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.pending == "STOWED"; }, 2s));
+  request_arm_mode("POSITION");
+  ASSERT_TRUE(wait_for([this] {
+    return latest_fma().arm.confirmed == "POSITION" && latest_fma().arm.pending.empty();
+  }, 2s));
+
+  ASSERT_TRUE(trajectory_client_->wait_for_action_server(2s));
+  control_msgs::action::FollowJointTrajectory::Goal goal;
+  goal.trajectory.joint_names = {"base_joint"};
+  trajectory_msgs::msg::JointTrajectoryPoint pt;
+  pt.positions = {joint(latest_joints(), "base_joint")};
+  pt.time_from_start = rclcpp::Duration::from_seconds(0.1);
+  goal.trajectory.points.push_back(pt);
+  auto future = trajectory_client_->async_send_goal(goal);
+  ASSERT_TRUE(wait_for([&future] { return future.wait_for(0s) == std::future_status::ready; }, 2s));
+  EXPECT_NE(future.get(), nullptr);
+}
+
+TEST_F(RoverIntegrationTest, StopsStowCommandsWhenCancelingBackIntoManual)
+{
+  request_arm_mode("MANUAL");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.confirmed == "MANUAL"; }, 2s));
+
+  shared_arm_interfaces::msg::ArmJointCommand setup_cmd;
+  setup_cmd.position_joint_names = {"roll_joint"};
+  setup_cmd.positions = {1.0};
+  ASSERT_TRUE(wait_for([&] {
+    command_publisher_->publish(setup_cmd);
+    return std::abs(joint(latest_joints(), "roll_joint") - 1.0) < 0.03;
+  }, 3s));
+
+  request_arm_mode("STOWED");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.pending == "STOWED"; }, 2s));
+  // Cancel back into MANUAL (same mode as before stow started).
+  request_arm_mode("MANUAL");
+  ASSERT_TRUE(wait_for([this] {
+    return latest_fma().arm.confirmed == "MANUAL" && latest_fma().arm.pending.empty();
+  }, 2s));
+
+  // Verify the roll_joint stops moving rather than continuing all the way to 0.0.
+  const double pos_after_cancel = joint(latest_joints(), "roll_joint");
+  std::this_thread::sleep_for(400ms);
+  EXPECT_NEAR(joint(latest_joints(), "roll_joint"), pos_after_cancel, 0.05);
+  EXPECT_GT(joint(latest_joints(), "roll_joint"), 0.2);
+}
+
+TEST_F(RoverIntegrationTest, OrientationLockToggleDoesNotOrphanActiveStow)
+{
+  shared_arm_interfaces::msg::ArmJointCommand setup_cmd;
+  setup_cmd.position_joint_names = {"roll_joint"};
+  setup_cmd.positions = {0.4};
+  ASSERT_TRUE(wait_for([&] {
+    command_publisher_->publish(setup_cmd);
+    return std::abs(joint(latest_joints(), "roll_joint") - 0.4) < 0.03;
+  }, 3s));
+
+  auto lock_pub = client_->create_publisher<std_msgs::msg::Bool>("/arm/ik/orientation_lock", 10);
+  request_arm_mode("STOWED");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.pending == "STOWED"; }, 2s));
+
+  std_msgs::msg::Bool lock_msg;
+  lock_msg.data = true;
+  lock_pub->publish(lock_msg);
+
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.confirmed == "STOWED"; }, 12s));
+  EXPECT_NEAR(joint(latest_joints(), "roll_joint"), 0.0, 0.04);
 }
 }  // namespace

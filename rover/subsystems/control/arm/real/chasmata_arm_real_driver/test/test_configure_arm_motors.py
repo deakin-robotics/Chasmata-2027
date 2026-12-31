@@ -62,16 +62,16 @@ class CommissionTest(unittest.TestCase):
                     setup.commission(template, directory, "can1")
 
             with self.assertRaisesRegex(ValueError, "already belongs"):
-                run([10, 10], ["", "-36", "1", "yes", ""])
+                run([10, 10], ["", "-36", "yes", ""])
             self.assertTrue((directory / "base_joint.json").exists())
             self.assertFalse((directory / "arm.urdf").exists())
-            run(range(11, 16), ["", "1", "0", "yes"] * 5)
+            run(range(11, 16), ["", "1", "yes"] * 5)
             hardware = ET.parse(directory / "arm.urdf").find("./ros2_control/hardware")
             params = {p.get("name"): p.text for p in hardware.findall("param")}
             self.assertEqual(params["base_joint_motor_turns_per_joint_turn"], "-36.0")
-            self.assertEqual(params["base_joint_folded_reference_rad"], "1.0")
+            self.assertNotIn("base_joint_folded_reference_rad", params)
             self.assertEqual(params["roll_joint_can_id"], "0xf")
-            self.assertEqual(params["motion_enabled"], "false")
+            self.assertNotIn("motion_enabled", params)
             self.assertEqual(params["can_interface"], "can1")
             with self.assertRaises(FileExistsError):
                 run([], [])

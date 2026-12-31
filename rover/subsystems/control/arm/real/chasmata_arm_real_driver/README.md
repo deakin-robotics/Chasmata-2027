@@ -21,10 +21,10 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 - `/arm/driver/joint_commands` is the driver's only motion command topic. It carries joint positions in radians and velocities in radians per second. The real driver validates each command against current feedback, motor safety and configured joint limits before execution.
 - The `speed_limit_margin_rad` setting in `config/arm_config.yaml` sets the outward-speed guard near joint limits for all joints. It defaults to `0.02` rad and must be finite and non-negative; validate the value during commissioning. Pass a commissioned driver config with `config:=/path/to/arm_config.yaml`. Production uses the combined deployment file at `/etc/rover/arm/arm_config.yaml`, which also contains Rover Core and CAN settings.
 - Velocity commands expire after 250 ms and position commands after 500 ms. Missing feedback, motor faults, CAN errors, E-stop and overspeed stop motion. The driver reports health and measured joint feedback through the shared telemetry topics.
-- Rover Core forwards `/arm/rearm` to this driver's internal `/arm/driver/rearm` service. Rearm requires an enabled commissioning profile, a clear live E-stop, 500 ms of healthy feedback and stationary joints.
-- Missing feedback, reported motor faults, CAN errors and overspeed stop commands. Fresh healthy feedback permits a new command. Wrapped-encoder turn tracking retains the previous reference and assumes the closest equivalent turn after a gap; physically verify it because the arm may have moved during that gap.
-- With a generated setup profile, `/arm/confirm_folded_pose` captures measured multi-turn counts for all joints at the supported folded pose with E-stop asserted. With a legacy profile it resolves ambiguous wrapped encoder turns.
-- `/arm/set_home` is removed. It previously reset local state without verifying a motor acknowledgement. Folded confirmation does not redefine the encoder origin.
+- Rover Core forwards `/arm/rearm` to this driver's internal `/arm/driver/rearm` service. Rearm requires a clear live E-stop, 500 ms of healthy feedback and stationary joints.
+- Missing feedback, reported motor faults, CAN errors and overspeed stop commands. Fresh healthy feedback permits a new command. When `*_motor_turns_per_joint_turn` is set, the driver reads multi-turn counts (`0xA3`) directly with count `0` mapped to `0.0 rad` (zero motors via `can-utils`).
+- Wrapped-encoder turn tracking (profiles without `*_motor_turns_per_joint_turn`) retains the previous reference and assumes the closest equivalent turn after a gap; physically verify it because the arm may have moved during that gap.
+- `/arm/set_home` is removed. It previously reset local state without verifying a motor acknowledgement.
 - Position setpoints are slew-limited by the URDF velocity. This is not a replacement for hardware speed/current limits or collision avoidance.
 
 ## Interfaces
@@ -34,7 +34,6 @@ The identified motor/driver combinations are GIM8108-48 + GDZ468, GIM4310-36 + G
 | `/arm/driver/joint_commands` | `shared_arm_interfaces/msg/ArmJointCommand` | Joint position setpoints in radians and velocity setpoints in radians per second |
 | `/estop` | `std_msgs/msg/Bool` | Live stop-state heartbeat |
 | `/arm/driver/rearm` | `std_srvs/srv/Trigger` | Internal deliberate recovery request; call through Rover Core's `/arm/rearm` service |
-| `/arm/confirm_folded_pose` | `std_srvs/srv/Trigger` | Confirm calibrated turn reference without motion |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | Rover Core trajectory interface; setpoints are streamed to the shared command topic |
 | `/arm/telemetry/joint_states` | `sensor_msgs/msg/JointState` | Continuous 10 Hz joint position and velocity feedback for Rover, GUI, and MoveIt |
 | `/arm/telemetry/rover` | `rover_arm_interfaces/msg/ArmTelemetry` | Driver aggregate at 1 Hz and immediate fault/safety changes |
@@ -135,7 +134,7 @@ the bench node does not cancel a motor goal; use the stop service before exit.
 
 ## Prepare the single-joint bench
 
-The supplied [bench URDF](urdf/single_joint_bench.urdf) and [bench controller configuration](config/single_joint_bench_controllers.yaml) configure only `base_joint`, CAN ID `0x01`. They install with the package. Motion defaults to disabled. The example position window is ±0.10 rad (±5.73 degrees) and velocity limit is 0.05 rad/s (0.477 RPM). These are provisional bench settings, not measured mechanical limits. The URDF effort value does not program the motor's current limit.
+The supplied [bench URDF](urdf/single_joint_bench.urdf) and [bench controller configuration](config/single_joint_bench_controllers.yaml) configure only `base_joint`, CAN ID `0x01`. They install with the package. The example position window is ±0.10 rad (±5.73 degrees) and velocity limit is 0.05 rad/s (0.477 RPM). These are provisional bench settings, not measured mechanical limits. The URDF effort value does not program the motor's current limit.
 
 Copy the profile to a local commissioning directory:
 
@@ -152,7 +151,7 @@ trajectory action and streams its resulting setpoints to the shared command topi
 
 For another joint, change its CAN ID. If renaming the joint, change every occurrence in both files, including the `<joint_name>_can_id` hardware parameter and the YAML constraint key. Configure exactly the connected joint; the driver requires fresh feedback from every configured joint. No disconnected joints need synthetic feedback.
 
-Keep `motion_enabled` false during initial inspection. It suppresses movement commands but still sends zero-speed requests; it is not electrical isolation. After calibration and stop checks, change it to `true` **only in the local bench copy** and restart the arm launch. Preserve the calibrated profile and motor settings with the test record; `/tmp` is temporary.
+Use `/estop` to inhibit motion during initial inspection. Preserve the calibrated profile and motor settings with the test record; `/tmp` is temporary.
 
 ### Full six-joint configuration
 
@@ -162,7 +161,7 @@ After motor identification, launch with the generated profile and the shipped si
 ros2 launch chasmata_arm_real_driver arm_control.launch.py urdf:="$HOME/arm-setup/arm.urdf"
 ```
 
-Physically fold and support the arm, assert E-stop, then call `/arm/confirm_folded_pose`. All six joints must provide healthy feedback. The profile starts with motion disabled. For later motion tests, review the physical path and supply bounded trajectories from the measured pose. [Commissioning procedure](../../../../docs/hardware-commissioning.md#configure-the-six-arm-motors)
+Zero each motor via `can-utils` so multi-turn count `0` matches `0.0 rad` in the URDF. For later motion tests, review the physical path and supply bounded trajectories from the measured pose. [Commissioning procedure](../../../../docs/hardware-commissioning.md#configure-the-six-arm-motors)
 
 ## Start one transport
 
@@ -280,7 +279,7 @@ Arm requests use each motor's CAN ID (`0x01`–`0x06`) and status request bytes 
 
 Generated profiles use `A3` multi-turn counts for joint position and `A4` for speed. The following wrapped-angle procedure applies to legacy profiles. Their `A4` feedback reports a wrapped encoder angle. If more than one revolution value fits the limits, a wrapped angle alone cannot identify the physical turn. The legacy driver path can establish an initial turn reference when the configured range and sample identify one unique position.
 
-After feedback is lost for more than 250 ms, the driver stops commands. The legacy wrapped-encoder path retains its previous turn and chooses the nearest equivalent angle when feedback returns. Movement exceeding half a turn while disconnected can invalidate that estimate. Generated profiles retain their captured multi-turn origin and require fresh A3 and A4 feedback. Physically verify position before commanding motion. Use `/arm/confirm_folded_pose` with asserted E-stop and fresh stationary feedback when a turn reference needs physical confirmation.
+After feedback is lost for more than 250 ms, the driver stops commands. The legacy wrapped-encoder path retains its previous turn and chooses the nearest equivalent angle when feedback returns. Movement exceeding half a turn while disconnected can invalidate that estimate. Profiles with `*_motor_turns_per_joint_turn` read multi-turn counts (`0xA3`) directly with count `0` mapped to `0.0 rad` and require fresh A3 and A4 feedback. Physically verify position before commanding motion.
 
 ### Fault and stop behavior
 
@@ -300,13 +299,7 @@ Never leave competing clear/asserted publishers running. After the first clear h
 
 On a fault, stop command publishers, cancel outstanding trajectories through Rover Core's action client, support the mechanism and inspect the reported reason. Fix the actual fault and verify position against a physical reference. Restore fresh feedback and the actual clear heartbeat, wait for a stationary joint and healthy dwell, then rearm if the fault is latched and issue a new command. Reconnection never resumes old motion. Motor fault clearing must follow the verified controller procedure; the driver does not clear faults automatically.
 
-After feedback loss the driver retains turn references; physically check the actual turn before relying on it. For an ambiguous folded pose, configure measured `<joint_name>_folded_reference_rad` values as described in the commissioning guide. With the arm physically confirmed at that supported pose, E-stop asserted, fresh stationary feedback and no active trajectory:
-
-```bash
-ros2 service call /arm/confirm_folded_pose std_srvs/srv/Trigger '{}'
-```
-
-This only resolves the encoder turn; it does not home, enable or move the motor. The narrow single-joint bench window ordinarily gives a unique reference without this service. For shutdown, assert stop, verify physical stability, stop the arm launch, then stop the bridge and isolate motor power according to the bench procedure.
+After feedback loss the driver retains turn references; physically check the actual turn before relying on it. For shutdown, assert stop, verify physical stability, stop the arm launch, then stop the bridge and isolate motor power according to the bench procedure.
 
 ## Verification and troubleshooting
 
@@ -323,7 +316,6 @@ colcon test-result --verbose
 | --- | --- |
 | Duplicate package names during build | Use the explicit `--base-paths` above; avoid scanning `old_code`. |
 | No feedback | Adapter name, bitrate, termination, CAN ID, bridge process/topics and serial-port ownership. |
-| Rearm says motion disabled | Enable only the commissioned local URDF copy and restart the launch using that path. |
 | Rearm needs healthy feedback/E-stop | All configured joints must respond; confirm a single live authority and no motor faults. |
 | Position ambiguous/out of limits | Measured encoder coordinate, configured limits and physical turn reference; do not redefine zero automatically. |
 | Direct command ignored | Check ID, units, configured limits, fresh feedback and any latched fault. |

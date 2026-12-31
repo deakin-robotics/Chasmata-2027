@@ -84,6 +84,7 @@ void ArmControlBackend::handle_accepted(const std::shared_ptr<GoalHandleTrajecto
 ArmControlBackend::~ArmControlBackend()
 {
   stopping_ = true;
+  join_stow_worker();
   for (auto & worker : trajectory_workers_) {
     if (worker.thread.joinable()) worker.thread.join();
   }

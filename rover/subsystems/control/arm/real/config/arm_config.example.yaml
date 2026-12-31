@@ -3,7 +3,7 @@
 /**:
   ros__parameters:
     # Stop outward joint speed within this distance from a position limit.
-    speed_limit_margin_rad: 0.02
+    speed_limit_margin_rad: 0.05
 
 # Read by run-production.sh to select the commissioned SocketCAN interface.
 arm_hardware:
@@ -14,6 +14,9 @@ arm_hardware:
 rover:
   ros__parameters:
     arm_manual_speed_rad_s: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5]
+    arm_stow_positions_rad: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    arm_stow_shoulder_clearance_rad: 1.5707963267948966
+    arm_stow_joint_order: [roll_joint, pitch_joint, yaw_joint, elbow_joint, base_joint, shoulder_joint]
 
 controller_manager:
   ros__parameters:

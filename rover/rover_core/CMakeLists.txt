@@ -49,6 +49,7 @@ add_library(rover_node SHARED
   src/drive/real_drive_backend.cpp
   src/arm/arm_control_backend.cpp
   src/arm/arm_control.cpp
+  src/arm/stow.cpp
   src/arm/trajectory.cpp)
 target_include_directories(rover_node PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

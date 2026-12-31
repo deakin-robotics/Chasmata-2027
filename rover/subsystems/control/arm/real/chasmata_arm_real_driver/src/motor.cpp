@@ -1,5 +1,6 @@
 #include "chasmata_arm_real_driver/motor.hpp"
 
+#include <cmath>
 #include <cstring>
 #include <sstream>
 
@@ -20,6 +21,22 @@ can_msgs::msg::Frame Motor::set_home(uint32_t id) {
   msg.id = id;
   msg.dlc = 0x01;
   msg.data[0] = 0xB1;
+  return msg;
+}
+
+// Position-mode max speed (0xB2): volatile output speed limit in 0.01 RPM
+can_msgs::msg::Frame Motor::set_position_max_speed(uint32_t id, float speed_rpm) {
+  const float clamped = speed_rpm > 0.0f ? speed_rpm : 0.0f;
+  const uint32_t speed = static_cast<uint32_t>(
+      std::llround(static_cast<double>(clamped) * 100.0));
+  can_msgs::msg::Frame msg;
+  msg.id = id;
+  msg.dlc = 0x05;
+  msg.data[0] = 0xB2;
+  msg.data[1] = static_cast<uint8_t>(speed & 0xFF);
+  msg.data[2] = static_cast<uint8_t>((speed >> 8) & 0xFF);
+  msg.data[3] = static_cast<uint8_t>((speed >> 16) & 0xFF);
+  msg.data[4] = static_cast<uint8_t>((speed >> 24) & 0xFF);
   return msg;
 }
 
