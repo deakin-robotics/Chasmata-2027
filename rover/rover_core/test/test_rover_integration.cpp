@@ -681,4 +681,54 @@ TEST_F(RoverIntegrationTest, RestoresPositionAuthorityAfterCanceledStowFromPosit
   ASSERT_TRUE(wait_for([&future] { return future.wait_for(0s) == std::future_status::ready; }, 2s));
   EXPECT_NE(future.get(), nullptr);
 }
+
+TEST_F(RoverIntegrationTest, StopsStowCommandsWhenCancelingBackIntoManual)
+{
+  request_arm_mode("MANUAL");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.confirmed == "MANUAL"; }, 2s));
+
+  shared_arm_interfaces::msg::ArmJointCommand setup_cmd;
+  setup_cmd.position_joint_names = {"roll_joint"};
+  setup_cmd.positions = {1.0};
+  ASSERT_TRUE(wait_for([&] {
+    command_publisher_->publish(setup_cmd);
+    return std::abs(joint(latest_joints(), "roll_joint") - 1.0) < 0.03;
+  }, 3s));
+
+  request_arm_mode("STOWED");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.pending == "STOWED"; }, 2s));
+  // Cancel back into MANUAL (same mode as before stow started).
+  request_arm_mode("MANUAL");
+  ASSERT_TRUE(wait_for([this] {
+    return latest_fma().arm.confirmed == "MANUAL" && latest_fma().arm.pending.empty();
+  }, 2s));
+
+  // Verify the roll_joint stops moving rather than continuing all the way to 0.0.
+  const double pos_after_cancel = joint(latest_joints(), "roll_joint");
+  std::this_thread::sleep_for(400ms);
+  EXPECT_NEAR(joint(latest_joints(), "roll_joint"), pos_after_cancel, 0.05);
+  EXPECT_GT(joint(latest_joints(), "roll_joint"), 0.2);
+}
+
+TEST_F(RoverIntegrationTest, OrientationLockToggleDoesNotOrphanActiveStow)
+{
+  shared_arm_interfaces::msg::ArmJointCommand setup_cmd;
+  setup_cmd.position_joint_names = {"roll_joint"};
+  setup_cmd.positions = {0.4};
+  ASSERT_TRUE(wait_for([&] {
+    command_publisher_->publish(setup_cmd);
+    return std::abs(joint(latest_joints(), "roll_joint") - 0.4) < 0.03;
+  }, 3s));
+
+  auto lock_pub = client_->create_publisher<std_msgs::msg::Bool>("/arm/ik/orientation_lock", 10);
+  request_arm_mode("STOWED");
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.pending == "STOWED"; }, 2s));
+
+  std_msgs::msg::Bool lock_msg;
+  lock_msg.data = true;
+  lock_pub->publish(lock_msg);
+
+  ASSERT_TRUE(wait_for([this] { return latest_fma().arm.confirmed == "STOWED"; }, 12s));
+  EXPECT_NEAR(joint(latest_joints(), "roll_joint"), 0.0, 0.04);
+}
 }  // namespace

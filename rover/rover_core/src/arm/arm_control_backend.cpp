@@ -53,12 +53,14 @@ ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
       {
         std::lock_guard<std::mutex> lock(command_mutex_);
         const bool lock_changed = orientation_locked_.exchange(message->data) != message->data;
-        if (lock_changed) {
-          ++control_generation_;
-          if (trajectory_reserved_) stop_trajectory_commands_locked();
-        }
-        if (message->data || lock_changed) {
-          publish_joint_command_locked({}, {{"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
+        if (!stow_active_) {
+          if (lock_changed) {
+            ++control_generation_;
+            if (trajectory_reserved_) stop_trajectory_commands_locked();
+          }
+          if (message->data || lock_changed) {
+            publish_joint_command_locked({}, {{"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
+          }
         }
       }
       publish_orientation_lock_state();
@@ -87,6 +89,7 @@ void ArmControlBackend::request_mode(const std::string & mode)
         ++control_generation_;
         stow_result_.reset();
         stow_active_ = false;
+        stop_trajectory_commands_locked();
       }
       requested_mode_ = mode;
       due_ = std::chrono::steady_clock::now() + delay_;

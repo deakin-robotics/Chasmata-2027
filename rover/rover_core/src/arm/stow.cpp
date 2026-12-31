@@ -1,4 +1,5 @@
 #include "arm_control_backend.hpp"
+#include <algorithm>
 #include <cmath>
 
 namespace rover
@@ -120,7 +121,10 @@ void ArmControlBackend::execute_stow(uint64_t generation)
   std::map<std::string, double> targets;
   {
     std::lock_guard<std::mutex> lock(joints_mutex_);
-    targets = positions_;
+    for (const auto & [name, pos] : positions_) {
+      const auto limit = kJointLimits.at(name);
+      targets[name] = std::clamp(pos, limit.first, limit.second);
+    }
   }
 
   std::vector<std::pair<std::string, double>> stow_steps;
