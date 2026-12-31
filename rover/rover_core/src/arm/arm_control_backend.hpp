@@ -40,7 +40,7 @@ private:
   void publish_joint_command(const std::map<std::string, double> & positions,
     const std::map<std::string, double> & velocities = {});
   void publish_joint_command_locked(const std::map<std::string, double> & positions,
-    const std::map<std::string, double> & velocities, bool trajectory = false);
+    const std::map<std::string, double> & velocities);
   bool publish_trajectory_command(const std::map<std::string, double> & positions, uint64_t generation);
   void stop_trajectory_commands_locked();
   void start_stow(uint64_t generation);
@@ -60,9 +60,6 @@ private:
   std::chrono::steady_clock::time_point status_time_{};
   std::mutex command_mutex_;
   std::map<std::string, double> position_commands_, velocity_commands_;
-  std::set<std::string> trajectory_joints_;
-  std::optional<uint64_t> final_hold_generation_;
-  rclcpp::TimerBase::SharedPtr final_hold_timer_;
   bool position_mode_{false};
   bool trajectory_reserved_{false};
   bool trajectory_cancel_requested_{false};
@@ -77,7 +74,6 @@ private:
   bool stow_active_{false};
   std::atomic<bool> stopping_{false};
   rclcpp::Node & node_;
-  double trajectory_speed_scale_;
   std::array<double, 6> manual_speeds_{};
   std::map<std::string, double> stow_positions_;
   std::vector<std::string> stow_joint_order_;

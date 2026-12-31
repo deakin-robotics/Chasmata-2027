@@ -8,9 +8,6 @@ namespace rover
 ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
  : node_(node), delay_(std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(delay_seconds)))
 {
-  trajectory_speed_scale_ = node_.declare_parameter<double>("arm_trajectory_speed_scale", 1.0);
-  if (!(trajectory_speed_scale_ > 0.0 && trajectory_speed_scale_ <= 1.0))
-    throw std::invalid_argument("arm_trajectory_speed_scale must be in (0, 1]");
   const auto speeds = node_.declare_parameter<std::vector<double>>(
     "arm_manual_speed_rad_s", std::vector<double>(6, 0.5));
   if (speeds.size() != manual_speeds_.size() ||
@@ -58,7 +55,7 @@ ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
         const bool lock_changed = orientation_locked_.exchange(message->data) != message->data;
         if (lock_changed) {
           ++control_generation_;
-          if (trajectory_reserved_ || final_hold_generation_) stop_trajectory_commands_locked();
+          if (trajectory_reserved_) stop_trajectory_commands_locked();
         }
         if (message->data || lock_changed) {
           publish_joint_command_locked({}, {{"yaw_joint", 0.0}, {"pitch_joint", 0.0}, {"roll_joint", 0.0}});
@@ -70,10 +67,6 @@ ArmControlBackend::ArmControlBackend(rclcpp::Node & node, double delay_seconds)
       std::bind(&ArmControlBackend::handle_goal, this, std::placeholders::_1, std::placeholders::_2),
       std::bind(&ArmControlBackend::handle_cancel, this, std::placeholders::_1),
       std::bind(&ArmControlBackend::handle_accepted, this, std::placeholders::_1));
-  final_hold_timer_ = node_.create_wall_timer(std::chrono::milliseconds(20), [this] {
-    std::lock_guard<std::mutex> lock(command_mutex_);
-    if (final_hold_generation_) publish_joint_command_locked({}, {});
-  });
   publish_orientation_lock_state();
 }
 void ArmControlBackend::request_mode(const std::string & mode)
@@ -82,7 +75,6 @@ void ArmControlBackend::request_mode(const std::string & mode)
   {
     std::lock_guard<std::mutex> lock(command_mutex_);
     if (mode == "STOWED") {
-      if (final_hold_generation_) stop_trajectory_commands_locked();
       requested_mode_ = mode;
       due_.reset();
       position_mode_ = false;
@@ -181,46 +173,23 @@ void ArmControlBackend::publish_joint_command(const std::map<std::string, double
   publish_joint_command_locked(positions, velocities);
 }
 void ArmControlBackend::publish_joint_command_locked(const std::map<std::string, double> & positions,
-  const std::map<std::string, double> & velocities, bool trajectory)
+  const std::map<std::string, double> & velocities)
 {
-  if (final_hold_generation_) {
-    const auto now = std::chrono::steady_clock::now();
-    std::scoped_lock feedback_lock(status_mutex_, joints_mutex_);
-    if (!position_mode_ || *final_hold_generation_ != control_generation_ ||
-      now - status_time_ > std::chrono::milliseconds(500) ||
-      now - joint_state_time_ > std::chrono::milliseconds(500) ||
-      !control_status_.hardware_active || !control_status_.estop_clear ||
-      !control_status_.motor_status_safe || !control_status_.feedback_fresh ||
-      control_status_.motion_inhibited)
-    {
-      for (const auto & name : trajectory_joints_) {
-        position_commands_.erase(name);
-        velocity_commands_[name] = 0.0;
-      }
-      trajectory_joints_.clear();
-      final_hold_generation_.reset();
-    }
-  }
   for (const auto & [name, position] : positions) {
     position_commands_[name] = position;
     velocity_commands_.erase(name);
-    if (trajectory) trajectory_joints_.insert(name);
-    else trajectory_joints_.erase(name);
   }
   for (const auto & [name, velocity] : velocities) {
     velocity_commands_[name] = velocity;
     position_commands_.erase(name);
-    trajectory_joints_.erase(name);
   }
   if (last_joy_time_ != std::chrono::steady_clock::time_point{} &&
-    std::chrono::steady_clock::now() - last_joy_time_ >
-    std::chrono::milliseconds(final_hold_generation_ ? 250 : 500))
+    std::chrono::steady_clock::now() - last_joy_time_ > std::chrono::milliseconds(500))
   {
     for (auto & [name, velocity] : velocity_commands_) velocity = 0.0;
   }
 
   shared_arm_interfaces::msg::ArmJointCommand message;
-  message.trajectory_joint_names.assign(trajectory_joints_.begin(), trajectory_joints_.end());
   for (const auto & [name, position] : position_commands_) {
     message.position_joint_names.push_back(name);
     message.positions.push_back(position);
@@ -235,12 +204,11 @@ bool ArmControlBackend::publish_trajectory_command(const std::map<std::string, d
 {
   std::lock_guard<std::mutex> lock(command_mutex_);
   if (!position_mode_ || generation != control_generation_ || trajectory_cancel_requested_) return false;
-  publish_joint_command_locked(positions, {}, true);
+  publish_joint_command_locked(positions, {});
   return true;
 }
 void ArmControlBackend::stop_trajectory_commands_locked()
 {
-  final_hold_generation_.reset();
   std::map<std::string, double> stopped;
   for (const auto & [name, position] : position_commands_) stopped[name] = 0.0;
   if (!stopped.empty()) publish_joint_command_locked({}, stopped);

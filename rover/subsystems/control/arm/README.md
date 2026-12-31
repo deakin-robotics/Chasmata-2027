@@ -1,10 +1,10 @@
 # Rover arm control
 
-ROS 2 Jazzy control stack for the rover's six degree of freedom arm. The arm uses `ros2_control` and CAN. The end effector has a separate driver.
+ROS 2 Jazzy control stack for the rover's six degree of freedom arm. The arm uses `ros2_control` and CAN. The end effector has a separate driver. Start with the [driver operating guide](real/chasmata_arm_real_driver/README.md) and [hardware commissioning guide](docs/hardware-commissioning.md).
 
-The driver starts inhibited. Its default hardware profile disables motion. Mock tests do not establish that a gravity loaded physical arm will remain supported after CAN, motor power or torque loss.
+The driver starts inhibited. Its default hardware profile disables motion. Mock tests do not establish that a gravity loaded physical arm will remain supported after CAN, motor power or torque loss. Keep physical motion disabled until the commissioning gates are satisfied.
 
-To assign the six motors, run `ros2 run chasmata_arm_real_driver configure_arm_motors ~/arm-setup --interface can0` with one motor connected at a time. After assembly, the generated profile lets the operator register the physically folded arm in joint coordinates.
+To assign the six motors, run `ros2 run chasmata_arm_real_driver configure_arm_motors ~/arm-setup --interface can0` with one motor connected at a time. After assembly, the generated profile lets the operator register the physically folded arm in joint coordinates. [Motor setup and folded calibration](docs/hardware-commissioning.md#configure-the-six-arm-motors)
 
 ## Architecture
 
@@ -78,7 +78,7 @@ Standard arm commands use the selected motor's CAN ID, except fault clear (`0x00
 
 ### Status responses
 
-Both status replies are 8-byte frames from the responding motor's CAN ID. These fields reflect the current `Motor` parser; confirm compatibility with the exact controller firmware.
+Both status replies are 8-byte frames from the responding motor's CAN ID. These fields reflect the current `Motor` parser; confirm compatibility with the exact controller firmware during commissioning.
 
 | Reply | Byte(s) | Encoding / scale | Parsed field |
 | --- | --- | --- | --- |
@@ -112,38 +112,17 @@ The A4/Ae response layout and units are implemented in [`motor.cpp`](real/chasma
 | `/mock/arm/set_fault` | `chasmata_arm_mock_driver/srv/SetFault` | Mock-only, hardware-free fault injection for ECAM testing |
 | `/socketcan_bridge/tx`, `/socketcan_bridge/rx` | `can_msgs/msg/Frame` | CAN transport to and from the bridge |
 
-The driver latches inhibition on E-stop assertion or heartbeat loss after the first clear heartbeat, and on lifecycle shutdown or error. Feedback loss, reported motor faults, overspeed and CAN errors stop motion and allow a fresh command once the respective condition clears. Rover Core owns mode and trajectory policy; the driver validates and executes setpoints. A stop request cannot cross a disconnected CAN bus or guarantee torque after power loss.
+The driver latches inhibition on E-stop assertion or heartbeat loss after the first clear heartbeat, and on lifecycle shutdown or error. Feedback loss, reported motor faults, overspeed and CAN errors stop motion and allow a fresh command once the respective condition clears. Rover Core owns mode and trajectory policy; the driver validates and executes setpoints. A stop request cannot cross a disconnected CAN bus or guarantee torque after power loss. See the commissioning guide for recovery steps and physical stop requirements.
 
 Rover Core validates trajectory bounds. The driver independently applies configured joint limits and slew limits to every received position setpoint.
 
 An unresolved encoder position allows direct speed with fresh feedback and blocks position control for the affected joint. After encoder feedback is lost, the driver retains its prior turn reference and resumes tracking at the closest equivalent angle when feedback returns. For profiles with `*_motor_turns_per_joint_turn`, multi-turn count `0` (`0xA3`) maps directly to `0.0 rad` (zero motors via `can-utils`).
 
-## Trajectory speed and catch-up
-
-Set `rover.ros__parameters.arm_trajectory_speed_scale` in the active
-`arm_config.yaml` and restart Rover Core. Production uses
-[arm_config.example.yaml](real/config/arm_config.example.yaml) as its template.
-The development launch uses [arm_manual.example.yaml](../../../rover_core/config/arm_manual.example.yaml).
-Use a decimal greater than zero and at most `1.0`. The default `1.0` follows
-MoveIt timing. At `0.6`, a six-second trajectory takes about ten seconds
-before any catch-up or settling time.
-
-Rover Core uses fresh joint feedback to slow the whole trajectory when a
-commanded joint exceeds 40% of its position path tolerance. Playback pauses
-at 70% and can resume below 60%, ramping back to the configured speed.
-In unlocked mode only joints in the trajectory affect playback. While paused,
-Rover Core keeps sending the current target so the motors can catch up.
-
-Two seconds of cumulative delay from tracking corrections aborts the action
-with `PATH_TOLERANCE_VIOLATED`. The configured speed reduction does not count
-toward this budget. Path tolerances and driver watchdogs apply throughout.
-The goal settling allowance starts when Rover Core sends the final target.
-
 ## Package layout
 
 ```text
 rover/subsystems/control/arm/
-|-- docs/                       # Shared interface docs
+|-- docs/                       # Shared commissioning and interface docs
 |-- mock/chasmata_arm_mock_driver/
 `-- real/
     |-- config/                 # Real hardware and operator configuration
@@ -153,4 +132,4 @@ rover/subsystems/control/arm/
     `-- rover_end_effector_driver/
 ```
 
-The single-joint profile is an example with motion disabled and provisional limits. Calibrate it for the secured motor before enabling a local bench copy.
+The single-joint profile is an example with motion disabled and provisional limits. Calibrate it for the secured motor before enabling a local bench copy. The detailed commands, Docker build, mock setup, raw CAN inspection, direct control and fault recovery procedures are in the [driver README](real/chasmata_arm_real_driver/README.md).

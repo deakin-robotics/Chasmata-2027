@@ -69,8 +69,6 @@ struct JointInfo {
   uint8_t fault_bits = 0;
   double position_command = 0.0;
   double last_position_command = 0.0;
-  bool trajectory_position = false;
-  std::chrono::steady_clock::time_point last_position_advance{};
   double estop_hold_position = 0.0;
   // Protected by lifecycle_mutex_; controller-owned position_command is
   // untouched.
@@ -139,7 +137,6 @@ private:
   bool estop_clear_received_{false};
   bool overspeed_stop_{false};
   bool hold_trajectory_{false};
-  bool trajectory_interrupted_{false};
   bool can_error_active_{false};
   std::chrono::steady_clock::time_point last_can_error_{};
   std::chrono::steady_clock::time_point last_transient_control_fault_{};

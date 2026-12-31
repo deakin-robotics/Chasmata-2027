@@ -794,16 +794,11 @@ int main(int argc, char * argv[])
       {
         publishStatus(status_publisher, request.request_id, "CANCELED");
       } else {
-        const auto & result = wrapped_result.result;
-        const std::string detail = result ?
-          "Rover trajectory error " + std::to_string(result->error_code) +
-          (result->error_string.empty() ? "" : " - " + result->error_string) :
-          "Rover trajectory ended without an execution result.";
         publishStatus(
           status_publisher,
           request.request_id,
           "FAILED",
-          detail);
+          "The rover failed to execute the trajectory.");
       }
     }
   });

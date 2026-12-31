@@ -340,7 +340,6 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
   estop_clear_received_ = false;
   overspeed_stop_ = false;
   hold_trajectory_ = false;
-  trajectory_interrupted_ = false;
   can_error_active_ = false;
   last_can_error_ = {};
   last_transient_control_fault_ = {};
@@ -392,7 +391,13 @@ hardware_interface::CallbackReturn ArmHardwareInterface::on_activate(
           can_fault_latched_ = false;
           encoder_fault_latched_ = false;
           fault_reason_.clear();
-          stop_commands();
+          motion_inhibited_ = true;
+          for (auto &joint : joints_) {
+            joint.estop_hold_position = joint.position;
+            joint.last_position_command = joint.position;
+            joint.direct_mode = chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER;
+            joint.direct_value = 0;
+          }
           response->success = true;
           response->message = "Rearmed at measured pose; send a new command";
         }
@@ -653,21 +658,6 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
   }
   const bool direct_active = std::any_of(joints_.begin(), joints_.end(),
       [](const JointInfo &joint) { return joint.direct_mode != DirectDrive::CONTROLLER; });
-  constexpr double max_trajectory_step_seconds = 0.04;
-  constexpr double position_epsilon = 1e-9;
-  bool trajectory_step_ready = true;
-  for (const auto &joint : joints_) {
-    if (!joint.trajectory_position) continue;
-    const double target = joint.direct_value * DEGREES_TO_RADIANS;
-    const double step = std::abs(target - joint.last_position_command);
-    const double elapsed = std::min(max_trajectory_step_seconds,
-        std::chrono::duration<double>(now - joint.last_position_advance).count());
-    if (step > joint.max_velocity * max_trajectory_step_seconds + position_epsilon) {
-      latch_fault("Trajectory position step exceeds the velocity limit for " + joint.name);
-      break;
-    }
-    if (step > joint.max_velocity * elapsed + position_epsilon) trajectory_step_ready = false;
-  }
   for (auto &joint : joints_) {
     can_msgs::msg::Frame cmd_msg;
     if (!startup_ready_ || fault_latched_ || !frames_ok || !motors_ok ||
@@ -690,9 +680,8 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
       else if (motion_inhibited_) target = joint.estop_hold_position;
       else if (hold_trajectory_) target = joint.last_position_command;
       const double step = joint.max_velocity * std::clamp(period.seconds(), 0.0, 0.04);
-      const double bounded = joint.trajectory_position
-          ? (trajectory_step_ready ? target : joint.last_position_command)
-          : std::clamp(target, joint.last_position_command - step, joint.last_position_command + step);
+      const double bounded = std::clamp(target, joint.last_position_command - step,
+                                        joint.last_position_command + step);
       const double count = joint.use_multi_turn
           ? motor_counts(joint, bounded) : bounded * COUNTS_PER_RADIAN;
       if (!std::isfinite(count) || !fits_count(count) ||
@@ -703,16 +692,6 @@ ArmHardwareInterface::write(const rclcpp::Time & /*time*/,
         cmd_msg = motor_driver_->position_counts(joint.can_id, static_cast<int32_t>(std::llround(count)));
       } else {
         cmd_msg = motor_driver_->position_control(joint.can_id, bounded / DEGREES_TO_RADIANS);
-      }
-      if (joint.trajectory_position && std::abs(bounded - joint.last_position_command) > position_epsilon) {
-        // Spend only the time required for this step. Keep unused time so
-        // normal jitter between the ROS producer and the CAN loop does not accumulate.
-        using Clock = std::chrono::steady_clock;
-        const auto window = std::chrono::duration_cast<Clock::duration>(
-            std::chrono::duration<double>(max_trajectory_step_seconds));
-        const auto cost = std::chrono::ceil<Clock::duration>(
-            std::chrono::duration<double>(std::abs(bounded - joint.last_position_command) / joint.max_velocity));
-        joint.last_position_advance = std::min(now, std::max(joint.last_position_advance, now - window) + cost);
       }
       if (!hold_trajectory_ || joint.direct_mode == DirectDrive::POSITION || motion_inhibited_)
         joint.last_position_command = bounded;
@@ -990,24 +969,6 @@ void ArmHardwareInterface::command_callback(
 
   std::lock_guard<std::mutex> lock(lifecycle_mutex_);
   const auto now = std::chrono::steady_clock::now();
-  const std::set<std::string> trajectory_joints(command.trajectory_joint_names.begin(),
-      command.trajectory_joint_names.end());
-  if (trajectory_joints.size() != command.trajectory_joint_names.size() ||
-      std::any_of(trajectory_joints.begin(), trajectory_joints.end(), [&](const std::string &name) {
-        return std::find(command.position_joint_names.begin(), command.position_joint_names.end(), name) ==
-            command.position_joint_names.end();
-      })) return;
-  if (trajectory_joints.empty()) {
-    trajectory_interrupted_ = false;
-  } else {
-    if (std::any_of(joints_.begin(), joints_.end(), [now](const JointInfo &joint) {
-          return joint.trajectory_position && now - joint.last_direct_command > POSITION_TIMEOUT;
-        })) {
-      stop_commands();
-      publish_status();
-    }
-    if (trajectory_interrupted_) return;
-  }
   if (!active_ || !startup_ready_ || fault_latched_ || overspeed_stop_ ||
       !estop_clear(now) || !all_encoder_frames_fresh(now) ||
       !all_motor_status_safe(now)) return;
@@ -1023,11 +984,6 @@ void ArmHardwareInterface::command_callback(
         now - found->last_feedback_time > FEEDBACK_TIMEOUT ||
         command.positions[i] < found->position_min || command.positions[i] > found->position_max) return;
     const double target = command.positions[i];
-    if (trajectory_joints.count(name) &&
-        (target < found->controller_min || target > found->controller_max)) {
-      latch_fault("Trajectory target is outside the controller limits for " + name);
-      return;
-    }
     const double count = found->use_multi_turn
         ? motor_counts(*found, target) : target * COUNTS_PER_RADIAN;
     if (!std::isfinite(count) || !fits_count(count) ||
@@ -1051,13 +1007,7 @@ void ArmHardwareInterface::command_callback(
       return joint.name == command.position_joint_names[i];
     });
     const double target = command.positions[i];
-    const bool trajectory = trajectory_joints.count(found->name) != 0;
-    if (!trajectory || !found->trajectory_position ||
-        now - found->last_direct_command > POSITION_TIMEOUT) {
-      found->last_position_command = found->position;
-      found->last_position_advance = now;
-    }
-    found->trajectory_position = trajectory;
+    found->last_position_command = found->position;
     found->direct_mode = DirectDrive::POSITION;
     found->direct_value = target / DEGREES_TO_RADIANS;
     found->last_direct_command = now;
@@ -1067,7 +1017,6 @@ void ArmHardwareInterface::command_callback(
     auto found = std::find_if(joints_.begin(), joints_.end(), [&](const JointInfo &joint) {
       return joint.name == command.velocity_joint_names[i];
     });
-    found->trajectory_position = false;
     found->direct_mode = DirectDrive::SPEED;
     found->direct_value = command.velocities[i] / RPM_TO_RADIANS_PER_SECOND;
     found->last_direct_command = now;
@@ -1123,8 +1072,6 @@ void ArmHardwareInterface::latch_fault(const std::string &reason,
 void ArmHardwareInterface::stop_commands() {
   motion_inhibited_ = true;
   for (auto &joint : joints_) {
-    trajectory_interrupted_ = trajectory_interrupted_ || joint.trajectory_position;
-    joint.trajectory_position = false;
     joint.direct_mode = chasmata_arm_real_driver::msg::DirectDrive::CONTROLLER;
     joint.direct_value = 0.0;
     joint.direct_request_id = 0;
